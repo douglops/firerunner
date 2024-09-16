@@ -1,0 +1,39 @@
+cloudflare_waf_rules:
+  - zone_id: "zone_id_1"
+    rules:
+      - rule_name: "Rule 1 for Zone 1"
+        expression: "expression_1"
+        action:
+          type: "action_type_1"
+      - rule_name: "Rule 2 for Zone 1"
+        expression: "expression_2"
+        action:
+          type: "action_type_2"
+  - zone_id: "zone_id_1"
+    rules:
+      - rule_name: "Rule 1 for Zone 1"
+        expression: "expression_1"
+        action:
+  - zone_id: "zone_id_2"
+    rules:
+      - rule_name: "Rule 1 for Zone 2"
+        expression: "expression_3"
+        action:
+          type: "action_type_3"
+          # type: "rewrite"
+          # parameters:
+          #   uri:
+          #     path: "/example"
+          #     query: "?parameter=value"
+          #
+          # type: "block"
+          #
+          # type: "challenge"
+          #
+          # type: "js_challenge"
+          #
+          # type: "managed_challenge"
+          #
+          # type: "log"
+
+  # Additional zones can be added here
