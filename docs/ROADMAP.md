@@ -101,13 +101,17 @@ Acceptance:
 
 `--junit` on `test` and `--sarif` on `lint`. Exit codes stay 0, 1, and 2 as in the design. SARIF rule ids include the proven or heuristic label.
 
-Acceptance: a failing shop-style case produces a JUnit file with that case name, and a lint finding produces a SARIF result with the YAML line.
+Acceptance:
+
+- [x] A failing shop-style case produces a JUnit file with that case name, and a lint finding produces a SARIF result with the YAML line.
 
 ### M4b — GitHub Action
 
 `action.yml` runs the released binary, uploads JUnit and SARIF, and has no live-mode input. The workflow that publishes the binary can be a follow-up if release plumbing is larger than the action itself. Keep the action's workflow_dispatch story out of this PR; live mode is M5.
 
-Acceptance: a workflow in this repo uses the action on the examples and on a fixture that fails, and the failure is a failed check rather than a crash.
+Acceptance:
+
+- [x] A workflow in this repo uses the action on the examples and on a fixture that fails, and the failure is a failed check rather than a crash.
 
 ## M5 — Live mode
 

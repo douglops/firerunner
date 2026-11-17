@@ -1,0 +1,25 @@
+name: Bug
+description: A validate, test, import, or lint result that does not match the design
+title: "bug: "
+labels: []
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the command, the exit code, and the diagnostic or trace. Do not paste tokens or .env contents.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the design says should happen
+      description: Link the section of docs/DESIGN.md when you can.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+    validations:
+      required: true

@@ -2,22 +2,24 @@
 
 # Firerunner
 
-Firerunner tests stacked Cloudflare WAF configuration before it reaches production: custom rules, rate limiting, managed rulesets and their overrides, and skip rules, in Cloudflare's phase order.
+Firerunner tells you what a stacked Cloudflare WAF configuration will do to a request before that configuration reaches production.
 
-It is offline. `validate` reads YAML and does not call the Cloudflare API.
+Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The tool is offline: it does not call the Cloudflare API, it does not read a dotenv file, and it does not take a token.
+
+The license is TBD. There is no LICENSE file yet. Adding one, and changing repository visibility, are the owner's decisions.
 
 ## Status
 
-M1 evaluates rules offline. The design and the later milestones are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
-
-| Command | Status |
+| Command | What it does |
 | --- | --- |
-| `firerunner validate` | Loads `firerunner/v1` YAML, checks the generated JSON Schema, runs the semantic checks, and parses every Rules language expression |
-| `firerunner test` | Evaluates each case through the phase pipeline. Exit 0 when every case passed, 1 when a case failed or was inconclusive, 2 on usage errors |
-| `firerunner import` | Reads Terraform HCL (rulesets, legacy firewall rules, and legacy rate limits) and writes v1 YAML. `test` also loads `.tf` files in the given paths |
-| `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. Each finding is `proven` or `heuristic`. Exit 1 when there is a finding |
+| `firerunner validate` | Checks `firerunner/v1` YAML against the generated JSON Schema and the semantic rules, and parses every Rules language expression |
+| `firerunner test` | Evaluates each case through the phase pipeline. `--junit` writes JUnit XML |
+| `firerunner import` | Reads Terraform HCL and writes v1 YAML. `test` and `lint` also load `.tf` files in the paths you pass |
+| `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Each finding is `proven` or `heuristic` |
 
-There is no LICENSE file yet. Adding one is the repository owner's decision.
+Exit codes: **0** success (warnings allowed; `inconclusive` is not a success), **1** a failed or inconclusive test, a lint finding, or a schema or semantic error, **2** usage or configuration error.
+
+Live mode is not implemented.
 
 ## Quickstart
 
@@ -25,21 +27,115 @@ There is no LICENSE file yet. Adding one is the repository owner's decision.
 go build -o bin/firerunner ./cmd/firerunner
 ./bin/firerunner validate examples
 ./bin/firerunner test examples
+./bin/firerunner lint examples
 ```
 
-A document that does not match the model exits 1 and names the file, line, and field:
+`firerunner test examples` passes. The login sequence warns, and still passes, because the 5th POST would have been challenged if the comparison were `>=` instead of `>`.
 
-```sh
-./bin/firerunner validate testdata/invalid/missing-action.yaml
-```
+A broken document names the file, line, and field:
 
 ```text
 error: testdata/invalid/missing-action.yaml:15:15: /spec/phases/0/entrypoints/0/rules/0: missing property 'action'
 ```
 
-Warnings print to stderr and still exit 0. Errors exit 1. Usage errors and the unimplemented commands exit 2.
+## YAML
 
-The example is a zone with a skip, a log rule, a block, a managed challenge, a rate limiting rule, a managed-ruleset exception, and an execute rule with a category override and a rule override. The cases are in `examples/shop.tests.yaml`. `firerunner test examples` runs them. The login sequence warns, and still passes, because the 5th request would have been challenged if the threshold comparison were `>=` instead of `>`.
+Two documents, `Ruleset` and `TestSuite`. The shop example is the normative one: `examples/shop.ruleset.yaml` and `examples/shop.tests.yaml`. The field reference is [docs/SCHEMA.md](docs/SCHEMA.md). The behavior is [docs/DESIGN.md](docs/DESIGN.md).
+
+```yaml
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: shop-example
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: block-scanners
+              expression: 'http.user_agent contains "sqlmap"'
+              action: block
+```
+
+```yaml
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: shop-example-tests
+spec:
+  ruleset: shop-example
+  cases:
+    - name: scanner is blocked
+      request:
+        method: GET
+        url: https://shop.example.com/
+        headers:
+          user-agent: sqlmap/1.8
+      expect:
+        action: block
+        rule: block-scanners
+```
+
+## Terraform
+
+`firerunner import` reads provider v4 blocks and v5 lists, plus legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit`. A value that cannot be reduced stays as written and is marked `unknown`. HCL has a zone id, not a hostname, so pass `--zone` when you want `spec.zone.name` to be the hostname.
+
+```sh
+./bin/firerunner import --zone shop.example.com testdata/terraform/shop.v5.tf
+./bin/firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml
+```
+
+The v4 file, the v5 file, and the YAML example produce the same test results.
+
+## Sample output
+
+```text
+PASS  healthcheck from the office range is skipped
+  request  allow rule skip-healthz
+  trace:
+    match skip-healthz shop.ruleset.yaml:18 skip
+    skip skip-healthz ruleset current
+    skip skip-healthz phase http_ratelimit
+    final allow by skip-healthz
+PASS  sixth login POST in a minute is rate limited
+  step 5  allow
+  step 6  managed_challenge rule login-rate-limit
+7 passed, 0 failed, 0 inconclusive
+```
+
+A wrong expectation exits 1 and prints the trace: which rules matched, which were skipped, and the final action.
+
+## CI
+
+`.github/workflows/ci.yml` runs `go vet`, `go test`, and golangci-lint.
+
+The composite action in `action.yml` has no live-mode input. It builds the binary from the checkout. Release binaries are described by `.goreleaser.yaml` and are not published from this repository.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: ./.
+  with:
+    command: test
+    paths: examples
+    junit: firerunner-junit.xml
+```
+
+`command` is `test` or `lint`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set.
+
+## Limitations
+
+- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`.
+- A managed ruleset with `complete: false` is `inconclusive` when the request still executes it. A partial catalog is not evidence that an unlisted rule missed.
+- Rate-limit windows default to a fixed window aligned to the Unix epoch. The runner warns when a sliding window or a `>=` comparison would change the result. Cloudflare does not document that alignment.
+- `requests_to_origin: true` still counts every request. The test model has no cache status.
+- v1 YAML cannot set a response code. A counting expression that reads `http.response.code` does not mitigate the same step.
+- Legacy products named by a skip are recorded and not simulated.
+- Live checks against a zone are not implemented.
 
 ## Development
 
@@ -52,11 +148,9 @@ make schema
 
 `make schema` rewrites `schema/firerunner-v1.schema.json` from the Go types. `go test` fails if that file drifts.
 
-The module path is `github.com/nullniverse/firerunner`. The Dockerfile builds a static binary and copies it onto `gcr.io/distroless/static-debian12:nonroot`.
-
 ```sh
 docker build -t firerunner .
-docker run --rm -v "$PWD:/work" -w /work firerunner validate examples
+docker run --rm -v "$PWD:/work" -w /work firerunner test examples
 ```
 
-CI is `.github/workflows/ci.yml` (`go vet`, `go test`, golangci-lint).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
