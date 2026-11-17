@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func TestValidateExamples(t *testing.T) {
@@ -165,6 +168,126 @@ spec:
 	if !strings.Contains(text, "proven/unreachable-disabled") || !strings.Contains(text, "startLine") {
 		t.Fatalf("sarif:\n%s", text)
 	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	dir := t.TempDir()
+	code, _, stderr := exec(t, "import", dir)
+	if code != 2 || !strings.Contains(stderr, "no cloudflare_ruleset") {
+		t.Fatalf("import empty %d\n%s", code, stderr)
+	}
+	missing := filepath.Join(dir, "missing")
+	for _, cmd := range []string{"test", "lint", "validate", "import"} {
+		code, _, stderr = exec(t, cmd, missing)
+		if code != 2 {
+			t.Fatalf("%s exit %d\n%s", cmd, code, stderr)
+		}
+	}
+}
+
+func TestImportCommand(t *testing.T) {
+	path := filepath.Join(root(t), "testdata", "terraform", "shop.v5.tf")
+	code, stdout, stderr := exec(t, "import", "--zone", "shop.example.com", "--name", "shop-example", path)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "skip-healthz") || !strings.Contains(stdout, "apiVersion") {
+		t.Fatalf("stdout:\n%s", stdout)
+	}
+	code, _, stderr = exec(t, "import", filepath.Join(t.TempDir(), "missing.tf"))
+	if code != 2 || !strings.Contains(stderr, "firerunner import:") {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	code, stdout, _ = exec(t, "--help")
+	if code != 0 || !strings.Contains(stdout, "firerunner") {
+		t.Fatalf("help %d\n%s", code, stdout)
+	}
+}
+
+func TestExamplesGolden(t *testing.T) {
+	examples := filepath.Join(root(t), "examples")
+	code, stdout, stderr := exec(t, "test", examples)
+	if code != 0 {
+		t.Fatalf("test exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	compareGolden(t, "examples-test.stdout", stdout)
+	compareGolden(t, "examples-test.stderr", stderr)
+
+	junitPath := filepath.Join(t.TempDir(), "examples.xml")
+	code, _, stderr = exec(t, "test", "--junit", junitPath, examples)
+	if code != 0 {
+		t.Fatalf("junit exit %d\n%s", code, stderr)
+	}
+	junit, err := os.ReadFile(junitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareGolden(t, "examples-test.junit.xml", string(junit))
+
+	code, stdout, stderr = exec(t, "lint", examples)
+	if code == 2 {
+		t.Fatalf("lint exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	compareGolden(t, "examples-lint.stdout", stdout)
+
+	sarifPath := filepath.Join(t.TempDir(), "examples.sarif")
+	code, _, stderr = exec(t, "lint", "--sarif", sarifPath, examples)
+	if code == 2 {
+		t.Fatalf("sarif exit %d\n%s", code, stderr)
+	}
+	raw, err := os.ReadFile(sarifPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareGolden(t, "examples-lint.sarif", string(raw))
+	if err := validateSARIFFile(t, raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func compareGolden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join(root(t), "testdata", "golden", name)
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(want) != got {
+		t.Fatalf("golden %s mismatch\n--- got ---\n%s", name, got)
+	}
+}
+
+func validateSARIFFile(t *testing.T, raw []byte) error {
+	t.Helper()
+	f, err := os.Open(filepath.Join(root(t), "testdata", "sarif", "sarif-2.1.0.json"))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	doc, err := jsonschema.UnmarshalJSON(f)
+	if err != nil {
+		return err
+	}
+	c := jsonschema.NewCompiler()
+	const url = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
+	if err := c.AddResource(url, doc); err != nil {
+		return err
+	}
+	sch, err := c.Compile(url)
+	if err != nil {
+		return err
+	}
+	var inst any
+	if err := json.Unmarshal(raw, &inst); err != nil {
+		return err
+	}
+	return sch.Validate(inst)
 }
 
 func TestLintExamplesRuns(t *testing.T) {

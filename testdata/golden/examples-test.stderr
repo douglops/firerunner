@@ -1,0 +1,1 @@
+warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
