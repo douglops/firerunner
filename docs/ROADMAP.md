@@ -37,7 +37,7 @@ New package `internal/engine`. Walk phases, account entry point then zone entry 
 
 Acceptance:
 
-- [ ] The shop cases that do not depend on the rate-limit counter or on a managed-rule match pass under `firerunner test`. A skip of `http_request_firewall_managed` keeps a partial stub from making the result inconclusive.
+- [x] The shop cases that do not depend on the rate-limit counter or on a managed-rule match pass under `firerunner test`. A skip of `http_request_firewall_managed` keeps a partial stub from making the result inconclusive.
 
 ### M1c — Rate-limit replay
 
@@ -45,7 +45,7 @@ Extend the engine with counters over `sequence` steps. Default to a fixed window
 
 Acceptance:
 
-- [ ] The shop login sequence passes (the 6th POST trips a threshold of 5). A second fixture shows that the 5th request does not trip, and a sliding-window fixture warns when its result would differ. A counting expression that reads `http.response.code` does not mitigate the same step.
+- [x] The shop login sequence passes (the 6th POST trips a threshold of 5). A second fixture shows that the 5th request does not trip, and a sliding-window fixture warns when its result would differ. A counting expression that reads `http.response.code` does not mitigate the same step.
 
 ### M1d — Managed stubs and overrides
 
@@ -53,7 +53,7 @@ Apply rule, category, and ruleset overrides with the documented precedence. `com
 
 Acceptance:
 
-- [ ] Unit tests for precedence, including two category overrides on one rule. A request to `/wp-login.php` in the shop ruleset is `inconclusive`, not `allow` and not a pass. `firerunner test` exits 1 when any case failed or was inconclusive, and 0 when every case passed.
+- [x] Unit tests for precedence, including two category overrides on one rule. A request to `/wp-login.php` in the shop ruleset is `inconclusive`, not `allow` and not a pass. `firerunner test` exits 1 when any case failed or was inconclusive, and 0 when every case passed.
 
 ## M2 — Terraform import
 

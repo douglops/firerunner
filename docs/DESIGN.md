@@ -2,7 +2,7 @@
 
 Firerunner is an offline test tool for stacked Cloudflare WAF configuration. It loads custom rules, rate limiting rules, managed ruleset deployments, and skip rules, then tells you what a request sequence would do before that configuration reaches production.
 
-M0 validates `firerunner/v1` YAML. It does not evaluate rules, import Terraform, or contact Cloudflare. Later milestones are specified here so the model does not have to be redesigned when they land. [docs/ROADMAP.md](ROADMAP.md) splits that work into reviewable pull requests.
+M0 validates `firerunner/v1` YAML. M1 evaluates it offline: `firerunner test` walks the phase pipeline and compares each case with its expectation. The tool does not import Terraform or contact Cloudflare. Later milestones are specified here so the model does not have to be redesigned when they land. [docs/ROADMAP.md](ROADMAP.md) splits that work into reviewable pull requests.
 
 This document was checked against Cloudflare's public docs on 2026-11-17. Where those docs disagree, or where they do not specify a behavior the engine needs, the gap is called out. Those gaps are not filled with guesses.
 
@@ -22,7 +22,7 @@ Terraform (HCL, M2) ───┘              ▲
 | Loader | `internal/load` | YAML, JSON Schema, source positions |
 | Model | `internal/model` | The types below, plus cross-field checks |
 | Schema | `schema/firerunner-v1.schema.json` | Generated from the Go types |
-| Engine | `internal/rules` (language). Phase walk still to land | Rules language subset. Phase walk, rate-limit replay, and managed stubs follow in the test runner |
+| Engine | `internal/rules`, `internal/engine` | Rules language subset, phase walk, rate-limit replay, managed stubs |
 | Importer | M2 | `hashicorp/hcl/v2` only. No Terraform CLI, no Cloudflare API |
 | Analysis | M3 | Shadowing, overlap, over-broad skip. Each finding is proven or heuristic |
 | Reports | M4 | JUnit, SARIF, GitHub Action |
@@ -256,7 +256,7 @@ The managed ruleset runs only on WordPress paths. Homepage, `/admin`, `/login`, 
 
 ```yaml
 # Stacked zone WAF for shop.example.com.
-# M0 checks this document. It does not evaluate the expressions.
+# firerunner test evaluates these expressions offline.
 apiVersion: firerunner/v1
 kind: Ruleset
 metadata:
@@ -553,7 +553,7 @@ Rate-limit replay:
 - One counter per rule, per colo, per the other characteristic values. The window is `fixed` unless the suite or the case sets `rate_limit.window: sliding`. A case value wins.
 - The action trips when the count in that window is greater than `requests_per_period` (and the same for `score_per_period`). A threshold of 5 trips on the 6th counted request. [Rate limiting parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/) says the rule runs when the rate exceeds the configured requests or score over the period, and it does not say whether the period is a fixed window or a sliding one. The strict greater-than reading follows the words "exceeds" and "over". The runner warns when the case result would differ under the other window, or if the threshold count itself (`count == requests_per_period`) would have been enough.
 - The counting expression defaults to the rule expression.
-- `requests_to_origin: true` counts only when the simulated request is marked as reaching the origin. M1 requests are treated as reaching the origin unless a later field says otherwise. That default must be written down in the M1 PR rather than inferred here.
+- `requests_to_origin: true` counts only when the simulated request is marked as reaching the origin. M1 has no cache-status field, so every request is treated as reaching the origin, and the runner warns when the flag is true. Omitted and false count every request too.
 - After the threshold is crossed, `mitigation_timeout > 0` applies the action to later matching requests until the timeout ends, from the first mitigated request. `mitigation_timeout: 0` throttles only the requests over the limit.
 - A counting expression that reads the response increments only after that response, and does not mitigate the same step.
 - Missing `colo` uses one synthetic colo for the whole sequence and warns that the test says nothing about per-colo counters.
@@ -578,6 +578,18 @@ Fields the request model can supply, plus two derived ones: `http.request.method
 A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, `body`, response code) is `unknown`, not a default. An expression that contains an `unresolved` ref, and a rule the engine marks tainted because it carries unresolved entries, evaluates as `unknown`.
 
 Integer and IP ranges are inclusive on both ends. TODO: the inline-list docs do not say inclusive. `substring` indexes outside the string yield nil. TODO: that case is not specified. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. TODO: the operator page says case-insensitive and does not say ASCII. `matches` uses Go's RE2 engine, not the Rust regex crate. TODO: patterns that differ between those engines.
+
+### What the runner decides
+
+The deciding rule is the terminating action when one fires. Otherwise it is the last matched `log` rule, and the action is `log`. Otherwise it is the last matched `skip`, and the action is `allow`. Otherwise the action is `allow` and no rule is named. Legacy `allow` is terminating; it is not rewritten as `skip`.
+
+Fixed windows are aligned to the Unix epoch (`unix / period`). TODO: Cloudflare does not document that alignment. A mitigation timeout starts at the first mitigated request of a stretch and is not extended by later hits. A later request is inside it while `now < start + timeout`. TODO: confirm that boundary. When the timeout is 0, only requests over the limit are mitigated.
+
+`score_per_period`, and a rule that sets both thresholds, make the step inconclusive. The test model has no score response header, and the parameters page does not say which threshold wins.
+
+A counting expression that reads `http.response.*` or `cf.response.*` increments after the action decision, so it cannot mitigate the same step. v1 YAML cannot set a response code. From `firerunner test` that field is `unknown`, the counter does not move, and the step is not mitigated by it. An in-process caller can supply the code; the deferred increment then affects later steps only.
+
+Missing `colo` uses one synthetic colo, `firerunner-synthetic-colo`, for that case and warns. Managed rules run in catalog order. TODO: a deployed ruleset may order them differently. A partial catalog is inconclusive whether or not a listed rule matched. Legacy products named by a skip are recorded and not simulated. v1 cannot turn a legacy product on, so that record alone is not inconclusive. `body` is a YAML string, so an omitted body and an empty body are both `""`. A case with one request is evaluated at 2026-01-01T00:00:00Z for the rate-limit clock. Each case has its own counters.
 
 ## Analysis
 
@@ -635,4 +647,4 @@ Not implemented. There is no flag. M5 may add HTTP checks against a zone the ope
 2. `phase: current` is in the WAF skip docs and was absent from the provider schema page. Confirm the provider version that can import and export it.
 3. Order of `http_response_cache_settings`, and whether `http_request_snippets` and `http_request_cloud_connector` are accepted by the provider version you pin.
 4. Tie break for equal `cloudflare_firewall_rule` priorities.
-5. Whether `requests_to_origin` should default to false in the simulator when the field is omitted. The API default is not restated here because the parameters page describes plan-dependent dashboard behavior rather than one JSON default.
+5. Whether `requests_to_origin` should default to false in the simulator when the field is omitted. M1 counts every request either way, and warns when the flag is true, because the v1 request has no cache status. TODO: a later field can mark a request as not reaching the origin. The API default is not restated here because the parameters page describes plan-dependent dashboard behavior rather than one JSON default.
