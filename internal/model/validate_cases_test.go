@@ -205,8 +205,8 @@ func TestValidateBranches(t *testing.T) {
 			if tt.want != "" && !strings.Contains(text, tt.want) {
 				t.Fatalf("missing %q\n%s", tt.want, text)
 			}
-			if tt.fail != HasErrors(ValidateBundle([]*Ruleset{tt.rs}, suites)) && tt.want != "" {
-				// fail flag is advisory when the snippet's main assertion is the text
+			if tt.fail && !HasErrors(ValidateBundle([]*Ruleset{tt.rs}, suites)) {
+				t.Fatalf("expected an error\n%s", text)
 			}
 		})
 	}
