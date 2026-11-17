@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/firerunner-banner.jpg" alt="Firerunner" width="720"></p>
+
 # Firerunner
 
 Firerunner tests stacked Cloudflare WAF configuration before it reaches production: custom rules, rate limiting, managed rulesets and their overrides, and skip rules, in Cloudflare's phase order.
