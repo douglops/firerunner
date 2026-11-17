@@ -13,17 +13,20 @@ import (
 )
 
 func newLintCmd() *cobra.Command {
-	return &cobra.Command{
+	var sarifPath string
+	cmd := &cobra.Command{
 		Use:   "lint <file-or-directory>...",
 		Short: "Report shadowed rules, overlaps, and over-broad skips",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runLint(cmd.OutOrStdout(), cmd.ErrOrStderr(), args)
+			return runLint(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, sarifPath)
 		},
 	}
+	cmd.Flags().StringVar(&sarifPath, "sarif", "", "write SARIF to this path")
+	return cmd
 }
 
-func runLint(stdout, stderr io.Writer, paths []string) error {
+func runLint(stdout, stderr io.Writer, paths []string, sarifPath string) error {
 	rulesets, diags, err := loadRulesets(paths)
 	if err != nil {
 		return &ExitError{Code: 2, Message: "firerunner lint: " + err.Error()}
@@ -35,6 +38,11 @@ func runLint(stdout, stderr io.Writer, paths []string) error {
 		return &ExitError{Code: 1}
 	}
 	findings := lint.Lint(rulesets)
+	if sarifPath != "" {
+		if err := lint.WriteSARIFFile(sarifPath, findings); err != nil {
+			return &ExitError{Code: 2, Message: "firerunner lint: " + err.Error()}
+		}
+	}
 	for _, f := range findings {
 		fmt.Fprintln(stdout, f.String())
 	}

@@ -15,17 +15,20 @@ import (
 )
 
 func newTestCmd() *cobra.Command {
-	return &cobra.Command{
+	var junitPath string
+	cmd := &cobra.Command{
 		Use:   "test <file-or-directory>...",
 		Short: "Evaluate test suites against their rulesets",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTest(cmd.OutOrStdout(), cmd.ErrOrStderr(), args)
+			return runTest(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, junitPath)
 		},
 	}
+	cmd.Flags().StringVar(&junitPath, "junit", "", "write JUnit XML to this path")
+	return cmd
 }
 
-func runTest(stdout, stderr io.Writer, paths []string) error {
+func runTest(stdout, stderr io.Writer, paths []string, junitPath string) error {
 	yamlPaths, tfPaths, err := splitConfigPaths(paths)
 	if err != nil {
 		return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
@@ -59,6 +62,11 @@ func runTest(stdout, stderr io.Writer, paths []string) error {
 		return &ExitError{Code: 2, Message: "firerunner test: no test suites in the given paths"}
 	}
 	report := engine.Run(result.Rulesets, result.Suites)
+	if junitPath != "" {
+		if err := engine.WriteJUnitFile(junitPath, report); err != nil {
+			return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
+		}
+	}
 	fmt.Fprint(stdout, engine.Format(report))
 	for _, warning := range engine.Warnings(report) {
 		fmt.Fprintln(stderr, "warning: "+warning)
