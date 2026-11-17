@@ -96,15 +96,13 @@ spec:
 	}
 }
 
-func TestStubsExit2(t *testing.T) {
-	for _, name := range []string{"lint"} {
-		code, _, stderr := exec(t, name)
-		if code != 2 {
-			t.Fatalf("%s exit %d\n%s", name, code, stderr)
-		}
-		if !strings.Contains(stderr, "not implemented") {
-			t.Fatalf("%s stderr:\n%s", name, stderr)
-		}
+func TestLintExamplesRuns(t *testing.T) {
+	code, stdout, stderr := exec(t, "lint", filepath.Join(root(t), "examples"))
+	if code == 2 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if strings.Contains(stdout, "skip-healthz") && strings.Contains(stdout, "overbroad") {
+		t.Fatalf("skip-healthz was flagged over-broad:\n%s", stdout)
 	}
 }
 

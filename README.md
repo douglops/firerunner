@@ -15,7 +15,7 @@ M1 evaluates rules offline. The design and the later milestones are in [docs/DES
 | `firerunner validate` | Loads `firerunner/v1` YAML, checks the generated JSON Schema, runs the semantic checks, and parses every Rules language expression |
 | `firerunner test` | Evaluates each case through the phase pipeline. Exit 0 when every case passed, 1 when a case failed or was inconclusive, 2 on usage errors |
 | `firerunner import` | Reads Terraform HCL (rulesets, legacy firewall rules, and legacy rate limits) and writes v1 YAML. `test` also loads `.tf` files in the given paths |
-| `firerunner lint` | Not implemented (M3). Exits 2 |
+| `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. Each finding is `proven` or `heuristic`. Exit 1 when there is a finding |
 
 There is no LICENSE file yet. Adding one is the repository owner's decision.
 
