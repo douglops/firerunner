@@ -13,7 +13,6 @@ var ipv4Lead = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,3})?`)
 // looked is true when the text has IP shape, even if it is not a valid address.
 func leadingIP(s string) (n int, ip net.IP, network *net.IPNet, looked bool, ok bool) {
 	if m := ipv4Lead.FindString(s); m != "" {
-		looked = true
 		if strings.Contains(m, "/") {
 			parsed, cidr, err := net.ParseCIDR(m)
 			if err != nil {
