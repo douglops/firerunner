@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="shop-example-tests" tests="7" failures="0">
+    <testcase name="healthcheck from the office range is skipped" classname="shop-example-tests"></testcase>
+    <testcase name="healthcheck from outside the office range is allowed" classname="shop-example-tests"></testcase>
+    <testcase name="scanner user agent on an admin path is blocked after being logged" classname="shop-example-tests"></testcase>
+    <testcase name="admin path without a scanner user agent is only logged" classname="shop-example-tests"></testcase>
+    <testcase name="low bot score posting to login is challenged" classname="shop-example-tests"></testcase>
+    <testcase name="homepage is allowed" classname="shop-example-tests"></testcase>
+    <testcase name="sixth login POST in a minute is rate limited" classname="shop-example-tests"></testcase>
+  </testsuite>
+</testsuites>

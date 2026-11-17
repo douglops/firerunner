@@ -49,9 +49,12 @@ func WriteSARIF(findings []Finding) ([]byte, error) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	var driverRules []sarifRule
+	driverRules := make([]sarifRule, 0, len(ids))
 	for _, id := range ids {
 		driverRules = append(driverRules, rules[id])
+	}
+	if results == nil {
+		results = []sarifResult{}
 	}
 	doc := sarifDoc{
 		Version: "2.1.0",

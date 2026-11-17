@@ -226,6 +226,33 @@ func TestASCIICaseFold(t *testing.T) {
 	}
 }
 
+func TestValueString(t *testing.T) {
+	ip := net.ParseIP("203.0.113.10")
+	values := []Value{
+		Unknown(),
+		nilVal(),
+		boolVal(true),
+		boolVal(false),
+		strVal("a"),
+		intVal(3),
+		ipVal(ip),
+		{Kind: KindArray, Elems: []Value{strVal("a")}, unpacked: true},
+		{Kind: KindMap, Map: map[string]Value{}},
+		{Kind: 99},
+	}
+	var b strings.Builder
+	for _, v := range values {
+		b.WriteString(v.String())
+		b.WriteByte('\n')
+	}
+	text := b.String()
+	for _, want := range []string{"unknown", "nil", "true", "false", "str:a", "int:3", "ip:", "array*", "map:0", "invalid"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q\n%s", want, text)
+		}
+	}
+}
+
 func TestWildcardFindsALaterStar(t *testing.T) {
 	// The first `*` must not consume the suffix. `*a*bc` matches `abcabc`
 	// by using the second `a`.

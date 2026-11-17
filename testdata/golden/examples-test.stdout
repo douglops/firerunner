@@ -1,0 +1,125 @@
+PASS  healthcheck from the office range is skipped
+  request  allow rule skip-healthz
+  trace:
+    match skip-healthz shop.ruleset.yaml:18 skip
+    skip skip-healthz ruleset current
+    skip skip-healthz phase http_ratelimit
+    skip skip-healthz phase http_request_firewall_managed
+    skipped log-admin-probes shop.ruleset.yaml:30 ruleset current
+    skipped block-scanners shop.ruleset.yaml:35 ruleset current
+    skipped challenge-login-bots shop.ruleset.yaml:40 ruleset current
+    skip http_ratelimit skipped
+    skip http_request_firewall_managed skipped
+    final allow by skip-healthz
+PASS  healthcheck from outside the office range is allowed
+  request  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    nomatch login-rate-limit shop.ruleset.yaml:52
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+PASS  scanner user agent on an admin path is blocked after being logged
+  request  block rule block-scanners
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    match log-admin-probes shop.ruleset.yaml:30 log
+    match block-scanners shop.ruleset.yaml:35 block
+    stop block-scanners block later phases do not run
+    final block by block-scanners
+PASS  admin path without a scanner user agent is only logged
+  request  log rule log-admin-probes
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    match log-admin-probes shop.ruleset.yaml:30 log
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    nomatch login-rate-limit shop.ruleset.yaml:52
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final log by log-admin-probes
+PASS  low bot score posting to login is challenged
+  request  managed_challenge rule challenge-login-bots
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    match challenge-login-bots shop.ruleset.yaml:40 managed_challenge
+    stop challenge-login-bots managed_challenge later phases do not run
+    final managed_challenge by challenge-login-bots
+PASS  homepage is allowed
+  request  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    nomatch login-rate-limit shop.ruleset.yaml:52
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+PASS  sixth login POST in a minute is rate limited
+  step 1  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 count 1 > 5 below
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+  step 2  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 count 2 > 5 below
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+  step 3  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 count 3 > 5 below
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+  step 4  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 count 4 > 5 below
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+  step 5  allow
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 count 5 > 5 below
+    nomatch skip-wp-login-false-positive shop.ruleset.yaml:71
+    nomatch execute-cloudflare-managed shop.ruleset.yaml:80
+    final allow
+  step 6  managed_challenge rule login-rate-limit
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 managed_challenge count 6 > 5
+    stop login-rate-limit managed_challenge later phases do not run
+    final managed_challenge by login-rate-limit
+  warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
+7 passed, 0 failed, 0 inconclusive
