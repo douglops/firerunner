@@ -54,7 +54,10 @@ type Value struct {
 }
 
 func unknownVal() Value { return Value{Kind: KindUnknown} }
-func nilVal() Value     { return Value{Kind: KindNil} }
+
+// Unknown is the undecided value. It does not match.
+func Unknown() Value { return unknownVal() }
+func nilVal() Value  { return Value{Kind: KindNil} }
 
 func boolVal(b bool) Value { return Value{Kind: KindBool, Bool: b} }
 func strVal(s string) Value {

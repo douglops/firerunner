@@ -30,6 +30,8 @@ type Result struct {
 	Files     int
 	Documents int
 	Diags     []model.Diagnostic
+	Rulesets  []*model.Ruleset
+	Suites    []*model.TestSuite
 }
 
 // ValidatePaths validates every YAML file at the given files and directories.
@@ -70,8 +72,10 @@ func ValidatePaths(paths []string) (Result, error) {
 			switch body := doc.(type) {
 			case *model.Ruleset:
 				rulesets = append(rulesets, body)
+				result.Rulesets = append(result.Rulesets, body)
 			case *model.TestSuite:
 				suites = append(suites, body)
+				result.Suites = append(result.Suites, body)
 			}
 		}
 	}

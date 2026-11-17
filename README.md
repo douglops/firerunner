@@ -6,12 +6,12 @@ It is offline. `validate` reads YAML and does not call the Cloudflare API.
 
 ## Status
 
-M0 is the scaffold in this repository. The design and the later milestones are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
+M1 evaluates rules offline. The design and the later milestones are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 | Command | Status |
 | --- | --- |
 | `firerunner validate` | Loads `firerunner/v1` YAML, checks the generated JSON Schema, runs the semantic checks, and parses every Rules language expression |
-| `firerunner test` | Not implemented (M1). Exits 2 |
+| `firerunner test` | Evaluates each case through the phase pipeline. Exit 0 when every case passed, 1 when a case failed or was inconclusive, 2 on usage errors |
 | `firerunner import` | Not implemented (M2). Exits 2 |
 | `firerunner lint` | Not implemented (M3). Exits 2 |
 
@@ -22,6 +22,7 @@ There is no LICENSE file yet. Adding one is the repository owner's decision.
 ```sh
 go build -o bin/firerunner ./cmd/firerunner
 ./bin/firerunner validate examples
+./bin/firerunner test examples
 ```
 
 A document that does not match the model exits 1 and names the file, line, and field:
@@ -36,7 +37,7 @@ error: testdata/invalid/missing-action.yaml:15:15: /spec/phases/0/entrypoints/0/
 
 Warnings print to stderr and still exit 0. Errors exit 1. Usage errors and the unimplemented commands exit 2.
 
-The example is a zone with a skip, a log rule, a block, a managed challenge, a rate limiting rule, a managed-ruleset exception, and an execute rule with a category override and a rule override. The cases are in `examples/shop.tests.yaml`. `validate` parses every expression. `firerunner test` is what evaluates them, and that command is still the next slice.
+The example is a zone with a skip, a log rule, a block, a managed challenge, a rate limiting rule, a managed-ruleset exception, and an execute rule with a category override and a rule override. The cases are in `examples/shop.tests.yaml`. `firerunner test examples` runs them. The login sequence warns, and still passes, because the 5th request would have been challenged if the threshold comparison were `>=` instead of `>`.
 
 ## Development
 

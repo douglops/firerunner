@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,8 +31,73 @@ func TestValidateBrokenExample(t *testing.T) {
 	}
 }
 
+func TestTestExamples(t *testing.T) {
+	code, stdout, stderr := exec(t, "test", filepath.Join(root(t), "examples"))
+	if code != 0 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "7 passed, 0 failed, 0 inconclusive") {
+		t.Fatalf("stdout:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "PASS  sixth login POST in a minute is rate limited") {
+		t.Fatalf("stdout:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "count >= requests_per_period") {
+		t.Fatalf("stderr:\n%s", stderr)
+	}
+}
+
+func TestTestWrongExpectation(t *testing.T) {
+	dir := t.TempDir()
+	body := `
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: tiny
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: block-admin
+              expression: 'http.request.uri.path eq "/admin"'
+              action: block
+---
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: tiny-tests
+spec:
+  ruleset: tiny
+  cases:
+    - name: expects a block
+      request:
+        method: GET
+        url: https://shop.example.com/
+      expect:
+        action: block
+        rule: block-admin
+`
+	path := filepath.Join(dir, "tiny.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := exec(t, "test", path)
+	if code != 1 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "expected action block, got allow") || !strings.Contains(stdout, "trace:") || !strings.Contains(stdout, "block-admin") {
+		t.Fatalf("stdout:\n%s", stdout)
+	}
+}
+
 func TestStubsExit2(t *testing.T) {
-	for _, name := range []string{"test", "import", "lint"} {
+	for _, name := range []string{"import", "lint"} {
 		code, _, stderr := exec(t, name)
 		if code != 2 {
 			t.Fatalf("%s exit %d\n%s", name, code, stderr)

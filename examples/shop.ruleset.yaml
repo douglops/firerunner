@@ -1,5 +1,5 @@
 # Stacked zone WAF for shop.example.com.
-# M0 checks this document. It does not evaluate the expressions.
+# firerunner test evaluates these expressions offline.
 apiVersion: firerunner/v1
 kind: Ruleset
 metadata:
