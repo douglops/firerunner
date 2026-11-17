@@ -96,6 +96,77 @@ spec:
 	}
 }
 
+func TestJUnitAndSARIF(t *testing.T) {
+	dir := t.TempDir()
+	body := `
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: tiny
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: block-admin
+              expression: 'http.request.uri.path eq "/admin"'
+              action: block
+            - ref: off
+              expression: "true"
+              action: log
+              enabled: false
+---
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: tiny-tests
+spec:
+  ruleset: tiny
+  cases:
+    - name: homepage is not admin
+      request:
+        method: GET
+        url: https://shop.example.com/
+      expect:
+        action: block
+        rule: block-admin
+`
+	path := filepath.Join(dir, "tiny.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	junitPath := filepath.Join(dir, "out.xml")
+	code, _, _ := exec(t, "test", "--junit", junitPath, path)
+	if code != 1 {
+		t.Fatalf("test exit %d", code)
+	}
+	junit, err := os.ReadFile(junitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(junit), `name="homepage is not admin"`) {
+		t.Fatalf("junit:\n%s", junit)
+	}
+	sarifPath := filepath.Join(dir, "out.sarif")
+	code, _, _ = exec(t, "lint", "--sarif", sarifPath, path)
+	if code != 1 {
+		t.Fatalf("lint exit %d", code)
+	}
+	sarif, err := os.ReadFile(sarifPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(sarif)
+	if !strings.Contains(text, "proven/unreachable-disabled") || !strings.Contains(text, "startLine") {
+		t.Fatalf("sarif:\n%s", text)
+	}
+}
+
 func TestLintExamplesRuns(t *testing.T) {
 	code, stdout, stderr := exec(t, "lint", filepath.Join(root(t), "examples"))
 	if code == 2 {

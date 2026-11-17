@@ -1,0 +1,51 @@
+name: Firerunner
+description: Offline tests and lint for stacked Cloudflare WAF configuration
+inputs:
+  command:
+    description: test or lint
+    required: true
+  paths:
+    description: Files or directories to read
+    required: true
+  junit:
+    description: Write JUnit XML from test to this path
+    required: false
+    default: ""
+  sarif:
+    description: Write SARIF from lint to this path
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: "1.22.12"
+    - name: Run firerunner
+      shell: bash
+      run: |
+        set -euo pipefail
+        go build -o "${RUNNER_TEMP}/firerunner" ./cmd/firerunner
+        args=()
+        if [ "${{ inputs.command }}" = "test" ] && [ -n "${{ inputs.junit }}" ]; then
+          args+=(--junit "${{ inputs.junit }}")
+        fi
+        if [ "${{ inputs.command }}" = "lint" ] && [ -n "${{ inputs.sarif }}" ]; then
+          args+=(--sarif "${{ inputs.sarif }}")
+        fi
+        "${RUNNER_TEMP}/firerunner" "${{ inputs.command }}" "${args[@]}" ${{ inputs.paths }}
+    - name: Upload JUnit
+      if: ${{ inputs.command == 'test' && inputs.junit != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: firerunner-junit
+        path: ${{ inputs.junit }}
+        if-no-files-found: error
+    - name: Upload SARIF
+      if: ${{ inputs.command == 'lint' && inputs.sarif != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: firerunner-sarif
+        path: ${{ inputs.sarif }}
+        if-no-files-found: error

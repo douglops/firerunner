@@ -1,0 +1,36 @@
+name: action
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.
+        with:
+          command: test
+          paths: examples
+          junit: firerunner-junit.xml
+  expected-failure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: fail
+        continue-on-error: true
+        uses: ./.
+        with:
+          command: test
+          paths: testdata/action
+          junit: fail-junit.xml
+      - name: The action fails the check instead of crashing
+        shell: bash
+        run: |
+          test "${{ steps.fail.outcome }}" = "failure"
+          test -f fail-junit.xml
+          grep -q "homepage is not admin" fail-junit.xml
