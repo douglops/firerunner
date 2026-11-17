@@ -37,6 +37,9 @@ type Env struct {
 	// Tainted forces unknown even when the expression text does not contain
 	// the ref. Rules that carry unresolved entries are tainted.
 	Tainted bool
+	// Notes receives one entry each time an evaluation hits a behavior the
+	// Cloudflare docs leave unspecified. Nil discards the notes.
+	Notes *[]string
 }
 
 func (e *ev) field(path []string) Value {

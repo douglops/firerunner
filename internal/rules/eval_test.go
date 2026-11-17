@@ -3,6 +3,7 @@ package rules
 import (
 	"net"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -222,6 +223,58 @@ func TestASCIICaseFold(t *testing.T) {
 	got = mustParse(t, `upper(http.request.body.raw) eq "ÁB"`).Eval(Env{Request: req})
 	if !got.Matches() {
 		t.Fatalf("upper: %s", got)
+	}
+}
+
+func TestWildcardFindsALaterStar(t *testing.T) {
+	// The first `*` must not consume the suffix. `*a*bc` matches `abcabc`
+	// by using the second `a`.
+	cases := []struct {
+		expr string
+		want bool
+	}{
+		{`"abcabc" wildcard "*a*bc"`, true},
+		{`"abcabc" strict wildcard "*a*bc"`, true},
+		{`"ab" wildcard "*a*bc"`, false},
+		{`"https://example.com/images/toast" wildcard "https://example.com/*/t*st"`, true},
+		{`"https://example.com/en/test" wildcard "https://example.com/*/t*st"`, true},
+		{`"https://example.com/ab/" wildcard "http*://example.com/a/*"`, false},
+		{`"*literal" wildcard "\\*"`, false},
+		{`"*" wildcard r"\*"`, true},
+	}
+	for _, tt := range cases {
+		t.Run(tt.expr, func(t *testing.T) {
+			got := mustParse(t, tt.expr).Eval(Env{})
+			if got.Matches() != tt.want {
+				t.Fatalf("got %s, want match=%v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAmbiguousEvaluationNotes(t *testing.T) {
+	req := sampleRequest(t)
+	var notes []string
+	mustParse(t, `http.request.headers["no-such"][0] contains "a"`).Eval(Env{Request: req, Notes: &notes})
+	mustParse(t, `substring(http.request.body.raw, 100)`).Eval(Env{Request: req, Notes: &notes})
+	mustParse(t, `http.request.uri.path matches "/admin"`).Eval(Env{Request: req, Notes: &notes})
+	mustParse(t, `cf.bot_management.score in {10..20}`).Eval(Env{Request: req, Notes: &notes})
+	mustParse(t, `not http.request.headers["no-such"][0]`).Eval(Env{Request: req, Notes: &notes})
+	body := "Ä"
+	req.Body = &body
+	mustParse(t, `http.request.body.raw wildcard "*ä*"`).Eval(Env{Request: req, Notes: &notes})
+	text := strings.Join(notes, "\n")
+	for _, want := range []string{
+		"nil operand evaluates as unknown",
+		"substring indexes outside the string",
+		"Go RE2",
+		"inclusive",
+		"not applied to nil",
+		"ASCII-only",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("notes missing %q:\n%s", want, text)
+		}
 	}
 }
 

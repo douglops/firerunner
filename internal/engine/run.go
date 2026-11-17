@@ -188,6 +188,7 @@ func runCase(im *image, suite *model.TestSuite, cs model.Case) CaseResult {
 	if primary.warnOrigin {
 		got.Warnings = append(got.Warnings, fmt.Sprintf("case %q counts a requests_to_origin rule; every M1 request is treated as reaching the origin", cs.Name))
 	}
+	got.Warnings = append(got.Warnings, primary.notes...)
 
 	inconclusive := false
 	for i, st := range primary.steps {
@@ -242,6 +243,7 @@ type played struct {
 	steps      []StepResult
 	warnColo   bool
 	warnOrigin bool
+	notes      []string
 }
 
 func (im *image) play(steps []stepIn, window string, greater bool) played {
@@ -272,8 +274,27 @@ func (im *image) play(steps []stepIn, window string, greater bool) played {
 		if w.warnOrigin {
 			out.warnOrigin = true
 		}
+		out.notes = appendUnique(out.notes, w.notes)
 	}
 	return out
+}
+
+func appendUnique(dst, src []string) []string {
+	for _, s := range src {
+		if !containsString(dst, s) {
+			dst = append(dst, s)
+		}
+	}
+	return dst
+}
+
+func containsString(list []string, v string) bool {
+	for _, item := range list {
+		if item == v {
+			return true
+		}
+	}
+	return false
 }
 
 func rulesRequest(req model.Request, code *int) rules.Request {

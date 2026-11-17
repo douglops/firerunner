@@ -382,6 +382,9 @@ func (c *checker) rateLimitRule(ref string, rule Rule) {
 	if rl.CountingExpression != nil && strings.TrimSpace(*rl.CountingExpression) != "" {
 		c.expression(rl.Pos, ref, "counting_expression", *rl.CountingExpression)
 	}
+	if p, err := rules.Parse(rule.Expression); err == nil && p.ReadsResponse() {
+		c.errorf(rule.Pos, "rule %s expression reads a response field; only counting_expression may, and that count happens after the response", ref)
+	}
 }
 
 func (c *checker) expression(pos Position, ref, field, expr string) {
@@ -595,6 +598,24 @@ func indexCatalog(rs *Ruleset) ruleCatalog {
 		cat.managed[ms.ID] = ms
 		for _, mr := range ms.Rules {
 			cat.managedRule[mr.ID] = managedHit{rulesetID: ms.ID, rule: mr}
+		}
+	}
+	for i := range rs.Spec.CustomRulesets {
+		cr := &rs.Spec.CustomRulesets[i]
+		if cr.Ref != "" {
+			cat.customRef[cr.Ref] = cr
+		}
+		if cr.ID != "" {
+			cat.customID[cr.ID] = cr
+		}
+		for _, rule := range cr.Rules {
+			if rule.Ref == "" {
+				continue
+			}
+			if _, ok := cat.byRef[rule.Ref]; ok {
+				continue
+			}
+			cat.byRef[rule.Ref] = placedRule{rule: rule, phase: "custom:" + cr.Ref}
 		}
 	}
 	return cat

@@ -88,9 +88,9 @@ func (w *walker) rateRule(rule model.Rule) {
 		return
 	}
 	ruleVal := w.truth(rule, rule.Ref)
-	if ruleVal.Unknown() {
-		w.inconclusive("rule %s expression is unknown", rule.Ref)
-		w.event(Event{Kind: "unknown", Rule: rule.Ref, Where: w.where(rule)})
+	ruleMatch, ruleBad, ruleWhy := decide(ruleVal)
+	if ruleBad {
+		w.unknownRule(rule.Ref, w.where(rule), ruleWhy)
 		return
 	}
 	countKeyName := rule.Ref
@@ -108,7 +108,8 @@ func (w *walker) rateRule(rule model.Rule) {
 	if len(rule.Unresolved) > 0 {
 		countVal = rules.Unknown()
 	}
-	if !ruleVal.Matches() && !countVal.Matches() && !countVal.Unknown() {
+	countMatch, countBad, countWhy := decide(countVal)
+	if !ruleMatch && !countMatch && !countBad {
 		w.event(Event{Kind: "nomatch", Rule: rule.Ref, Where: w.where(rule)})
 		return
 	}
@@ -127,17 +128,18 @@ func (w *walker) rateRule(rule model.Rule) {
 	threshold := *rl.RequestsPerPeriod
 	inSticky := timeout > 0 && !b.until.IsZero() && w.at.Before(b.until)
 
-	if !readsResponse && countVal.Matches() {
+	if !readsResponse && countMatch {
 		b.add(w.at)
 	}
 	n := b.count(w.at, rl.Period, w.window)
 	tripped := over(n, threshold, w.greater)
-	if countVal.Unknown() && !inSticky {
-		w.inconclusive("rule %s counting expression is unknown", rule.Ref)
-		w.event(Event{Kind: "unknown", Rule: rule.Ref, Detail: "counting expression"})
-		if readsResponse && countVal.Matches() {
-			b.add(w.at)
+	if countBad && !inSticky {
+		msg := "counting expression is unknown"
+		if countWhy != "" {
+			msg = "counting " + countWhy
 		}
+		w.inconclusive("rule %s %s", rule.Ref, msg)
+		w.event(Event{Kind: "unknown", Rule: rule.Ref, Detail: "counting expression"})
 		return
 	}
 
@@ -154,7 +156,7 @@ func (w *walker) rateRule(rule model.Rule) {
 		detail += " below"
 	}
 
-	if ruleVal.Matches() && (inSticky || (!countVal.Unknown() && tripped)) {
+	if ruleMatch && (inSticky || tripped) {
 		w.matched = append(w.matched, rule.Ref)
 		w.event(Event{Kind: "rate", Rule: rule.Ref, Action: rule.Action, Detail: detail, Where: w.where(rule)})
 		// Start the mitigation clock on the first mitigated request of a
@@ -162,8 +164,16 @@ func (w *walker) rateRule(rule model.Rule) {
 		if timeout > 0 && tripped && (b.until.IsZero() || !w.at.Before(b.until)) {
 			b.until = w.at.Add(time.Duration(timeout) * time.Second)
 		}
-		w.terminate(rule.Ref, rule.Action)
-	} else if ruleVal.Matches() {
+		// log records the match and continues. A rate-limit log must not
+		// stop a later rule or a later phase.
+		if rule.Action == "log" {
+			w.lastLog = rule.Ref
+		} else if terminatingRateAction(rule.Action) {
+			w.terminate(rule.Ref, rule.Action)
+		} else {
+			w.inconclusive("rule %s has action %s, which this engine does not apply", rule.Ref, rule.Action)
+		}
+	} else if ruleMatch {
 		w.event(Event{Kind: "rate", Rule: rule.Ref, Detail: detail, Where: w.where(rule)})
 	} else {
 		w.event(Event{Kind: "nomatch", Rule: rule.Ref, Detail: detail, Where: w.where(rule)})
@@ -171,8 +181,17 @@ func (w *walker) rateRule(rule model.Rule) {
 
 	// A counting expression that reads the response increments after the
 	// decision, so this step is not mitigated by its own response.
-	if readsResponse && countVal.Matches() {
+	if readsResponse && countMatch {
 		b.add(w.at)
+	}
+}
+
+func terminatingRateAction(action string) bool {
+	switch action {
+	case "block", "challenge", "js_challenge", "managed_challenge", "allow":
+		return true
+	default:
+		return false
 	}
 }
 

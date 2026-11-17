@@ -16,6 +16,10 @@ func (w *walker) execute(rule model.Rule) {
 			w.inconclusive("rule %s ruleset_ref %s is not in the catalog", rule.Ref, ap.RulesetRef)
 			return
 		}
+		if cr.ID != "" && w.rulesetSkipped(cr.ID) {
+			w.event(Event{Kind: "skipped", Rule: rule.Ref, Detail: "ruleset " + cr.ID})
+			return
+		}
 		w.runCustom(cr, ap.Overrides)
 		return
 	}
@@ -51,29 +55,49 @@ func (w *walker) runCustom(cr *model.CustomRuleset, ov *model.Overrides) {
 	}()
 	savedPhase := w.phase
 	w.phase = "custom:" + cr.Ref
+	w.depth++
+	defer func() {
+		if w.skipDepth == w.depth {
+			w.skipDepth = -1
+		}
+		w.depth--
+		w.phase = savedPhase
+	}()
 	for i := range cr.Rules {
 		if w.terminated {
 			break
 		}
 		rule := cr.Rules[i]
+		if w.skipPhase {
+			w.event(Event{Kind: "skipped", Rule: rule.Ref, Detail: "phase current"})
+			continue
+		}
+		if w.skipDepth == w.depth {
+			w.event(Event{Kind: "skipped", Rule: rule.Ref, Detail: "ruleset current"})
+			continue
+		}
+		if cr.ID != "" && rule.ID != "" && w.ruleSkipped(cr.ID, rule.ID) {
+			w.event(Event{Kind: "skipped", Rule: rule.Ref, Detail: "exception"})
+			continue
+		}
 		action, enabled := effectiveCustom(rule, ov)
 		if !enabled {
 			w.event(Event{Kind: "disabled", Rule: rule.Ref})
 			continue
 		}
 		val := w.truth(rule, rule.Ref)
-		if val.Unknown() {
-			w.inconclusive("rule %s expression is unknown", rule.Ref)
+		match, bad, why := decide(val)
+		if bad {
+			w.unknownRule(rule.Ref, w.where(rule), why)
 			continue
 		}
-		if !val.Matches() {
+		if !match {
 			w.event(Event{Kind: "nomatch", Rule: rule.Ref})
 			continue
 		}
 		rule.Action = action
 		w.apply(rule, action)
 	}
-	w.phase = savedPhase
 }
 
 func (w *walker) runManaged(ms *model.ManagedRuleset, ov *model.Overrides) {

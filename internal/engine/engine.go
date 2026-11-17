@@ -32,7 +32,11 @@ type walker struct {
 	events         []Event
 	reasons        []string
 
-	skipEntrypoint  bool
+	// depth is 0 in an entry point and increases inside an executed ruleset.
+	// skipDepth is the depth whose remaining rules a ruleset:current skip
+	// removed. -1 means no such skip is in force.
+	depth           int
+	skipDepth       int
 	skipPhase       bool
 	phasesAll       map[string]bool
 	phasesAccount   map[string]bool
@@ -45,6 +49,7 @@ type walker struct {
 
 	warnColo   bool
 	warnOrigin bool
+	notes      []string
 	badTime    bool
 	scope      string
 	phase      string
@@ -84,7 +89,8 @@ func (w *walker) walk() {
 			ep := &ph.Entrypoints[j]
 			w.entrypoint = ep.Ref
 			w.scope = ep.Scope
-			w.skipEntrypoint = false
+			w.depth = 0
+			w.skipDepth = -1
 			if w.phaseSkipped(name, ep.Scope) {
 				w.event(Event{Kind: "skip", Phase: name, Scope: ep.Scope, Detail: "phase skipped for " + ep.Scope})
 				continue
@@ -102,7 +108,7 @@ func (w *walker) walk() {
 					w.event(Event{Kind: "disabled", Rule: rule.Ref, Where: w.where(rule), Phase: name})
 					continue
 				}
-				if w.skipEntrypoint || w.skipPhase {
+				if w.skipDepth == w.depth || w.skipPhase {
 					why := "ruleset current"
 					if w.skipPhase {
 						why = "phase current"
@@ -130,16 +136,24 @@ func (w *walker) skipRules(list []model.Rule, why string) {
 
 func (w *walker) plainRule(rule model.Rule) {
 	val := w.truth(rule, rule.Ref)
-	if val.Unknown() {
-		w.inconclusive("rule %s expression is unknown", rule.Ref)
-		w.event(Event{Kind: "unknown", Rule: rule.Ref, Where: w.where(rule)})
+	match, bad, why := decide(val)
+	if bad {
+		w.unknownRule(rule.Ref, w.where(rule), why)
 		return
 	}
-	if !val.Matches() {
+	if !match {
 		w.event(Event{Kind: "nomatch", Rule: rule.Ref, Where: w.where(rule)})
 		return
 	}
 	w.apply(rule, rule.Action)
+}
+
+func (w *walker) unknownRule(ref, where, why string) {
+	if why == "" {
+		why = "expression is unknown"
+	}
+	w.inconclusive("rule %s %s", ref, why)
+	w.event(Event{Kind: "unknown", Rule: ref, Where: where})
 }
 
 func (w *walker) apply(rule model.Rule, action string) {
@@ -180,7 +194,9 @@ func (w *walker) applySkip(rule model.Rule) {
 		return
 	}
 	if ap.Ruleset == "current" {
-		w.skipEntrypoint = true
+		// Current means the ruleset being evaluated, which is the executed
+		// custom ruleset when depth > 0 and the entry point otherwise.
+		w.skipDepth = w.depth
 		w.event(Event{Kind: "skip", Rule: rule.Ref, Detail: "ruleset current"})
 	}
 	if ap.Phase == "current" {
@@ -191,6 +207,7 @@ func (w *walker) applySkip(rule model.Rule) {
 		if w.scope == "account" && !propagate(w.im.rs) {
 			w.phasesAccount[name] = true
 			w.event(Event{Kind: "skip", Rule: rule.Ref, Detail: "phase " + name + " at account"})
+			w.addNote("account phases skip stayed at the account because spec.skip.account_phases_propagate_to_zone is false; the skip-options page says an account phases skip also skips the zone phase")
 		} else {
 			w.phasesAll[name] = true
 			w.event(Event{Kind: "skip", Rule: rule.Ref, Detail: "phase " + name})
@@ -270,7 +287,38 @@ func (w *walker) evalKey(key string, unresolved []string) rules.Value {
 	if p == nil {
 		return rulesValueUnknown()
 	}
-	return p.Eval(rules.Env{Request: w.req, Unresolved: unresolved, Tainted: len(unresolved) > 0})
+	var notes []string
+	val := p.Eval(rules.Env{Request: w.req, Unresolved: unresolved, Tainted: len(unresolved) > 0, Notes: &notes})
+	for _, note := range notes {
+		w.addNote(note)
+	}
+	return val
+}
+
+func (w *walker) addNote(msg string) {
+	for _, have := range w.notes {
+		if have == msg {
+			return
+		}
+	}
+	w.notes = append(w.notes, msg)
+}
+
+// decide reports whether a rule expression matched. Only boolean true matches.
+// Unknown, nil, and any other non-boolean are not a proof of a non-match.
+func decide(v rules.Value) (match bool, bad bool, why string) {
+	switch v.Kind {
+	case rules.KindBool:
+		return v.Bool, false, ""
+	case rules.KindUnknown:
+		return false, true, ""
+	case rules.KindNil:
+		return false, true, "expression evaluated to nil, which is not a boolean and does not prove a non-match"
+	case rules.KindArray:
+		return false, true, "expression evaluated to an array, which is not a boolean and does not prove a non-match"
+	default:
+		return false, true, "expression evaluated to " + v.String() + ", which is not a boolean and does not prove a non-match"
+	}
 }
 
 func (w *walker) inconclusive(format string, args ...any) {
