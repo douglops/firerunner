@@ -10,7 +10,7 @@ M0 is the scaffold in this repository. The design and the later milestones are i
 
 | Command | Status |
 | --- | --- |
-| `firerunner validate` | Loads `firerunner/v1` YAML, checks the generated JSON Schema, and runs the semantic checks |
+| `firerunner validate` | Loads `firerunner/v1` YAML, checks the generated JSON Schema, runs the semantic checks, and parses every Rules language expression |
 | `firerunner test` | Not implemented (M1). Exits 2 |
 | `firerunner import` | Not implemented (M2). Exits 2 |
 | `firerunner lint` | Not implemented (M3). Exits 2 |
@@ -36,7 +36,7 @@ error: testdata/invalid/missing-action.yaml:15:15: /spec/phases/0/entrypoints/0/
 
 Warnings print to stderr and still exit 0. Errors exit 1. Usage errors and the unimplemented commands exit 2.
 
-The example is a zone with a skip, a log rule, a block, a managed challenge, a rate limiting rule, a managed-ruleset exception, and an execute rule with a category override and a rule override. The cases are in `examples/shop.tests.yaml`. They are checked for shape only; nothing is evaluated until M1.
+The example is a zone with a skip, a log rule, a block, a managed challenge, a rate limiting rule, a managed-ruleset exception, and an execute rule with a category override and a rule override. The cases are in `examples/shop.tests.yaml`. `validate` parses every expression. `firerunner test` is what evaluates them, and that command is still the next slice.
 
 ## Development
 

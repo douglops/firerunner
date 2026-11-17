@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/nullniverse/firerunner/internal/rules"
 )
 
 // ValidateBundle checks rulesets and the test suites that reference them.
@@ -250,6 +252,9 @@ func (c *checker) managedCatalog(rs *Ruleset, cat *ruleCatalog) {
 			default:
 				c.errorf(mr.Pos, "managed rule %s has unknown expression_status %q", mr.ID, mr.ExpressionStatus)
 			}
+			if mr.Expression != "" {
+				c.expression(mr.Pos, mr.ID, "expression", mr.Expression)
+			}
 		}
 	}
 }
@@ -283,6 +288,8 @@ func (c *checker) oneRule(ref string, placed placedRule, cat *ruleCatalog) {
 	rule := placed.rule
 	if rule.Expression == "" {
 		c.errorf(rule.Pos, "rule %s needs an expression", ref)
+	} else {
+		c.expression(rule.Pos, ref, "expression", rule.Expression)
 	}
 	if rule.Action == "" {
 		c.errorf(rule.Pos, "rule %s needs an action", ref)
@@ -371,6 +378,15 @@ func (c *checker) rateLimitRule(ref string, rule Rule) {
 	}
 	if rl.ScorePerPeriod != nil && rl.ScoreResponseHeaderName == "" {
 		c.errorf(rl.Pos, "rule %s sets score_per_period without score_response_header_name", ref)
+	}
+	if rl.CountingExpression != nil && strings.TrimSpace(*rl.CountingExpression) != "" {
+		c.expression(rl.Pos, ref, "counting_expression", *rl.CountingExpression)
+	}
+}
+
+func (c *checker) expression(pos Position, ref, field, expr string) {
+	if _, err := rules.Parse(expr); err != nil {
+		c.errorf(pos, "rule %s %s: %s", ref, field, err.Error())
 	}
 }
 

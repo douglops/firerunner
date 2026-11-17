@@ -569,7 +569,7 @@
         "expression": {
           "type": "string",
           "minLength": 1,
-          "description": "Cloudflare Rules language expression. M0 does not evaluate it."
+          "description": "Cloudflare Rules language. Parsed by the M1 subset; a field or function outside that subset evaluates as unknown."
         },
         "action": {
           "type": "string",

@@ -242,6 +242,39 @@ spec:
 	}
 }
 
+func TestExpressionParseError(t *testing.T) {
+	path := writeTemp(t, `
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: bad-expr
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: broken
+              expression: 'http.request.uri.path eq'
+              action: log
+`)
+	result, err := ValidatePaths([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := join(result.Diags)
+	if !strings.Contains(text, "broken") || !strings.Contains(text, "expression") || !strings.Contains(text, ":") {
+		t.Fatalf("diagnostic:\n%s", text)
+	}
+	if !model.HasErrors(result.Diags) {
+		t.Fatal("expected a parse error")
+	}
+}
+
 func TestRefusesEnvFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".env")
