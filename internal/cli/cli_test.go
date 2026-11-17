@@ -97,7 +97,7 @@ spec:
 }
 
 func TestStubsExit2(t *testing.T) {
-	for _, name := range []string{"import", "lint"} {
+	for _, name := range []string{"lint"} {
 		code, _, stderr := exec(t, name)
 		if code != 2 {
 			t.Fatalf("%s exit %d\n%s", name, code, stderr)

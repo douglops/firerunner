@@ -3,10 +3,14 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/nullniverse/firerunner/internal/engine"
 	"github.com/nullniverse/firerunner/internal/load"
 	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/nullniverse/firerunner/internal/tfimport"
 	"github.com/spf13/cobra"
 )
 
@@ -22,13 +26,32 @@ func newTestCmd() *cobra.Command {
 }
 
 func runTest(stdout, stderr io.Writer, paths []string) error {
-	result, err := load.ValidatePaths(paths)
+	yamlPaths, tfPaths, err := splitConfigPaths(paths)
 	if err != nil {
 		return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
+	}
+	var result load.Result
+	if len(yamlPaths) > 0 {
+		result, err = load.ValidatePaths(yamlPaths)
+		if err != nil && strings.Contains(err.Error(), "no YAML") && len(tfPaths) > 0 {
+			err = nil
+		}
+		if err != nil {
+			return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
+		}
 	}
 	for _, diag := range result.Diags {
 		fmt.Fprintln(stderr, diag.String())
 	}
+	imported, err := tfimport.ImportPaths(tfPaths, tfimport.Options{})
+	if err != nil {
+		return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
+	}
+	for _, diag := range imported.Diags {
+		fmt.Fprintln(stderr, diag.String())
+	}
+	result.Rulesets = append(result.Rulesets, imported.Rulesets...)
+	result.Diags = append(result.Diags, imported.Diags...)
 	if model.HasErrors(result.Diags) {
 		return &ExitError{Code: 1}
 	}
@@ -44,4 +67,25 @@ func runTest(stdout, stderr io.Writer, paths []string) error {
 		return &ExitError{Code: 1}
 	}
 	return nil
+}
+
+func splitConfigPaths(paths []string) (yamlPaths, tfPaths []string, err error) {
+	for _, path := range paths {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			return nil, nil, statErr
+		}
+		if info.IsDir() {
+			yamlPaths = append(yamlPaths, path)
+			tfPaths = append(tfPaths, path)
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".tf":
+			tfPaths = append(tfPaths, path)
+		default:
+			yamlPaths = append(yamlPaths, path)
+		}
+	}
+	return yamlPaths, tfPaths, nil
 }
