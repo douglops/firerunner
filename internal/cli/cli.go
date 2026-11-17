@@ -31,11 +31,11 @@ func run(cmd *cobra.Command, stdout, stderr io.Writer) int {
 	var exit *ExitError
 	if errors.As(err, &exit) {
 		if exit.Message != "" {
-			fmt.Fprintln(stderr, exit.Message)
+			_, _ = fmt.Fprintln(stderr, exit.Message)
 		}
 		return exit.Code
 	}
-	fmt.Fprintf(stderr, "firerunner: %s\n", err.Error())
+	_, _ = fmt.Fprintf(stderr, "firerunner: %s\n", err.Error())
 	return 2
 }
 
@@ -88,7 +88,7 @@ func newVersionCmd() *cobra.Command {
 		Short: "Print the firerunner version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			fmt.Fprintf(cmd.OutOrStdout(), "firerunner %s\n", Version)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "firerunner %s\n", Version)
 			return nil
 		},
 	}

@@ -34,7 +34,7 @@ func runImport(stdout, stderr io.Writer, paths []string, opt tfimport.Options) e
 		return &ExitError{Code: 2, Message: "firerunner import: " + err.Error()}
 	}
 	for _, diag := range result.Diags {
-		fmt.Fprintln(stderr, diag.String())
+		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
 	if len(result.Rulesets) == 0 {
 		return &ExitError{Code: 2, Message: "firerunner import: no cloudflare_ruleset, firewall, or rate_limit resources found"}
@@ -43,7 +43,7 @@ func runImport(stdout, stderr io.Writer, paths []string, opt tfimport.Options) e
 	if err != nil {
 		return &ExitError{Code: 1, Message: err.Error()}
 	}
-	fmt.Fprint(stdout, string(raw))
+	_, _ = fmt.Fprint(stdout, string(raw))
 	if model.HasErrors(result.Diags) {
 		return &ExitError{Code: 1}
 	}

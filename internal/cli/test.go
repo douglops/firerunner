@@ -49,14 +49,14 @@ func runTest(stdout, stderr io.Writer, paths []string, junitPath string, disable
 		}
 	}
 	for _, diag := range result.Diags {
-		fmt.Fprintln(stderr, diag.String())
+		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
 	imported, err := tfimport.ImportPaths(tfPaths, tfimport.Options{})
 	if err != nil {
 		return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
 	}
 	for _, diag := range imported.Diags {
-		fmt.Fprintln(stderr, diag.String())
+		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
 	result.Rulesets = append(result.Rulesets, imported.Rulesets...)
 	result.Diags = append(result.Diags, imported.Diags...)
@@ -72,9 +72,9 @@ func runTest(stdout, stderr io.Writer, paths []string, junitPath string, disable
 			return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
 		}
 	}
-	fmt.Fprint(stdout, colorizeReport(engine.Format(report), useColor(stdout, disableColor)))
+	_, _ = fmt.Fprint(stdout, colorizeReport(engine.Format(report), useColor(stdout, disableColor)))
 	for _, warning := range engine.Warnings(report) {
-		fmt.Fprintln(stderr, paintWarning("warning: "+warning, useColor(stderr, disableColor)))
+		_, _ = fmt.Fprintln(stderr, paintWarning("warning: "+warning, useColor(stderr, disableColor)))
 	}
 	if report.Failed > 0 || report.Inconclusive > 0 {
 		return &ExitError{Code: 1}

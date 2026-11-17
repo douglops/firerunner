@@ -201,10 +201,7 @@ func (p *parser) parsePrimary() Node {
 		if p.match(tokLParen) {
 			call := &Call{node: node{t.off}, Name: t.lit}
 			if !p.check(tokRParen) {
-				for {
-					if p.bad() {
-						break
-					}
+				for !p.bad() {
 					call.Args = append(call.Args, p.parseOr())
 					if p.match(tokComma) {
 						if p.check(tokRParen) {
