@@ -63,13 +63,17 @@ Add `github.com/hashicorp/hcl/v2`. `firerunner import` reads files and directori
 
 Parse repeated `rules` blocks and `rules = [...]`. Map action parameters, logging, and rate limit objects, including the one-element list form. A longer list warns and marks the value `unknown`. Variables, locals, and dynamic blocks that cannot be reduced become `unresolved` entries. The expression text is not rewritten with a guessed literal.
 
-Acceptance: fixture pairs under `testdata/terraform/` for one v4 file and one v5 file of the shop ruleset, each importing to a document that `firerunner validate` accepts. A fixture with `var.office_cidr` warns and sets `marker: unknown`.
+Acceptance:
+
+- [x] Fixture pairs under `testdata/terraform/` for one v4 file and one v5 file of the shop ruleset, each importing to a document that `firerunner validate` accepts. A fixture with `var.office_cidr` warns and sets `marker: unknown`. The v4, v5, and YAML forms produce the same test results.
 
 ### M2b — Legacy rate limit and firewall rules
 
 Map `cloudflare_filter` plus `cloudflare_firewall_rule`, and `cloudflare_rate_limit`, using the table in the design. Do not translate `url_pattern` globs into Rules language. Order firewall rules by priority, lower number first, and warn on ties. Add the optional `legacy` object to the schema in this PR if a raw field has nowhere else to go, and regenerate the schema.
 
-Acceptance: one fixture for each legacy resource. `bypass` becomes `skip` with the same products. `ban` becomes `block`. `simulate` becomes `log`. `correlate.by = "nat"` is `unknown`.
+Acceptance:
+
+- [x] One fixture for each legacy resource. `bypass` becomes `skip` with the same products. `ban` becomes `block`. `simulate` becomes `log`. `correlate.by = "nat"` is `unknown`.
 
 ## M3 — Analysis
 
