@@ -13,7 +13,12 @@ func newValidateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "validate <file-or-directory>...",
 		Short: "Load firerunner/v1 YAML and report schema and semantic errors",
-		Args:  cobra.MinimumNArgs(1),
+		Long: `Check YAML against the generated JSON Schema and the semantic rules, and parse every Rules language expression.
+
+A schema error names the file, line, column, and JSON pointer. Warnings are printed and still exit 0. Errors exit 1.`,
+		Example: `  firerunner validate examples
+  firerunner validate testdata/invalid/missing-action.yaml`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return validate(cmd.OutOrStdout(), cmd.ErrOrStderr(), args)
 		},

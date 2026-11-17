@@ -14,7 +14,11 @@ func newImportCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <file-or-directory>...",
 		Short: "Import Terraform HCL into firerunner/v1 YAML",
-		Args:  cobra.MinimumNArgs(1),
+		Long: `Read provider v4 and v5 HCL and write firerunner/v1 YAML to stdout.
+
+HCL carries a zone id, not a hostname, so pass --zone when spec.zone.name should be the hostname. A value that cannot be reduced is kept and marked unknown. The command does not run Terraform and does not call Cloudflare.`,
+		Example: `  firerunner import --zone shop.example.com testdata/terraform/shop.v5.tf`,
+		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runImport(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, tfimport.Options{Name: name, ZoneName: zone})
 		},

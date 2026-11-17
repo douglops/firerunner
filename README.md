@@ -25,6 +25,8 @@ Live mode is not implemented.
 
 ```sh
 go build -o bin/firerunner ./cmd/firerunner
+./bin/firerunner version
+./bin/firerunner init examples-starter
 ./bin/firerunner validate examples
 ./bin/firerunner test examples
 ./bin/firerunner lint examples
@@ -94,6 +96,8 @@ The v4 file, the v5 file, and the YAML example produce the same test results.
 
 ## Sample output
 
+`firerunner test examples` prints this for the healthcheck. The trace is the whole decision, not a summary:
+
 ```text
 PASS  healthcheck from the office range is skipped
   request  allow rule skip-healthz
@@ -101,12 +105,36 @@ PASS  healthcheck from the office range is skipped
     match skip-healthz shop.ruleset.yaml:18 skip
     skip skip-healthz ruleset current
     skip skip-healthz phase http_ratelimit
+    skip skip-healthz phase http_request_firewall_managed
+    skipped log-admin-probes shop.ruleset.yaml:30 ruleset current
+    skipped block-scanners shop.ruleset.yaml:35 ruleset current
+    skipped challenge-login-bots shop.ruleset.yaml:40 ruleset current
+    skip http_ratelimit skipped
+    skip http_request_firewall_managed skipped
     final allow by skip-healthz
-PASS  sixth login POST in a minute is rate limited
-  step 5  allow
+```
+
+The login sequence ends like this. The same warning is printed on stderr:
+
+```text
   step 6  managed_challenge rule login-rate-limit
+  trace:
+    nomatch skip-healthz shop.ruleset.yaml:18
+    nomatch log-admin-probes shop.ruleset.yaml:30
+    nomatch block-scanners shop.ruleset.yaml:35
+    nomatch challenge-login-bots shop.ruleset.yaml:40
+    rate login-rate-limit shop.ruleset.yaml:52 managed_challenge count 6 > 5
+    stop login-rate-limit managed_challenge later phases do not run
+    final managed_challenge by login-rate-limit
+  warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
 7 passed, 0 failed, 0 inconclusive
 ```
+
+```text
+warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
+```
+
+`PASS`, `FAIL`, and `INCONCLUSIVE` are colored when stdout is a terminal. `NO_COLOR` or `--no-color` leaves the text plain. `firerunner version` prints the release version, or `dev` for a local build. `firerunner init` writes a starter `ruleset.yaml` and `tests.yaml`.
 
 A wrong expectation exits 1 and prints the trace: which rules matched, which were skipped, and the final action.
 
