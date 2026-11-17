@@ -1,0 +1,105 @@
+# Stacked zone WAF for shop.example.com.
+# M0 checks this document. It does not evaluate the expressions.
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: shop-example
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          name: Zone custom rules
+          scope: zone
+          kind: zone
+          rules:
+            - ref: skip-healthz
+              description: Office probes to /healthz skip the rest of this ruleset, rate limiting, and managed rules.
+              expression: 'http.request.uri.path eq "/healthz" and ip.src in {203.0.113.0/24}'
+              action: skip
+              enabled: true
+              action_parameters:
+                ruleset: current
+                phases:
+                  - http_ratelimit
+                  - http_request_firewall_managed
+              logging:
+                enabled: true
+            - ref: log-admin-probes
+              description: Record admin paths and keep evaluating later rules.
+              expression: 'starts_with(http.request.uri.path, "/admin")'
+              action: log
+              enabled: true
+            - ref: block-scanners
+              description: Block common scanner user agents.
+              expression: 'http.user_agent contains "sqlmap" or http.user_agent contains "nikto"'
+              action: block
+              enabled: true
+            - ref: challenge-login-bots
+              description: Managed-challenge low bot scores that post to /login.
+              expression: 'http.request.method eq "POST" and http.request.uri.path eq "/login" and cf.bot_management.score lt 30'
+              action: managed_challenge
+              enabled: true
+    - name: http_ratelimit
+      entrypoints:
+        - ref: zone-rate-limit
+          name: Zone rate limiting rules
+          scope: zone
+          kind: zone
+          rules:
+            - ref: login-rate-limit
+              description: Challenge a client IP after the /login POST rate is exceeded, for 10 minutes.
+              expression: 'http.request.method eq "POST" and http.request.uri.path eq "/login"'
+              action: managed_challenge
+              enabled: true
+              ratelimit:
+                characteristics:
+                  - cf.colo.id
+                  - ip.src
+                period: 60
+                requests_per_period: 5
+                mitigation_timeout: 600
+    - name: http_request_firewall_managed
+      entrypoints:
+        - ref: zone-managed
+          name: Zone managed rules entry point
+          scope: zone
+          kind: zone
+          rules:
+            - ref: skip-wp-login-false-positive
+              description: Skip one managed rule on wp-login. This rule is listed before the execute rule it skips.
+              expression: 'http.request.uri.path eq "/wp-login.php"'
+              action: skip
+              enabled: true
+              action_parameters:
+                rules:
+                  efb7b8c949ac4650a09736fc376e9aee:
+                    - 5de7edfa648c4d6891dc3e7f84534ffa
+            - ref: execute-cloudflare-managed
+              description: Cloudflare Managed Ruleset on WordPress paths. WordPress-tagged rules log. One rule is overridden to log, using the rule id from Cloudflare's Terraform example. The expression is scoped so the tests for other paths do not depend on a partial managed-rule catalog.
+              expression: 'starts_with(http.request.uri.path, "/wp-") or http.request.uri.path eq "/xmlrpc.php"'
+              action: execute
+              enabled: true
+              action_parameters:
+                id: efb7b8c949ac4650a09736fc376e9aee
+                overrides:
+                  categories:
+                    - category: wordpress
+                      action: log
+                      enabled: true
+                  rules:
+                    - id: 5de7edfa648c4d6891dc3e7f84534ffa
+                      action: log
+                      enabled: true
+              source:
+                terraform: cloudflare_ruleset.zone_level_managed_waf.rules[1]
+  managed_rulesets:
+    - id: efb7b8c949ac4650a09736fc376e9aee
+      name: Cloudflare Managed Ruleset
+      description: Partial stub. complete is false, so unlisted managed rules must not be treated as non-matches.
+      rules:
+        - id: 5de7edfa648c4d6891dc3e7f84534ffa
+          description: Stub for the rule id in Cloudflare's managed-ruleset Terraform example. The real expression and default action are not copied here.
+          expression_status: unknown

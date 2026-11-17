@@ -1,0 +1,878 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nullniverse/firerunner/schema/firerunner-v1.schema.json",
+  "$defs": {
+    "ActionParameters": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Ruleset id to execute."
+        },
+        "ruleset_ref": {
+          "type": "string",
+          "description": "Firerunner ref of a custom_rulesets entry. Not a Cloudflare API field."
+        },
+        "version": {
+          "type": "string"
+        },
+        "ruleset": {
+          "type": "string",
+          "enum": [
+            "current"
+          ],
+          "description": "Skip the rest of the current ruleset."
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "current"
+          ],
+          "description": "Skip the rest of the current phase. Zone custom rules only."
+        },
+        "phases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "products": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rulesets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Ruleset ids to skip."
+        },
+        "rules": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object",
+          "description": "Map of ruleset id to rule ids to skip."
+        },
+        "overrides": {
+          "$ref": "#/$defs/Overrides"
+        },
+        "response": {
+          "$ref": "#/$defs/CustomResponse"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Case": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "sequence": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        },
+        "expect": {
+          "$ref": "#/$defs/Expectation",
+          "description": "Required when request is set. Sequence steps carry their own expectations."
+        },
+        "rate_limit": {
+          "$ref": "#/$defs/RateLimitSim",
+          "description": "Overrides the suite rate-limit simulation for this case."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "CategoryOverride": {
+      "properties": {
+        "category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "block",
+            "challenge",
+            "js_challenge",
+            "managed_challenge",
+            "log"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "category"
+      ]
+    },
+    "CustomResponse": {
+      "properties": {
+        "status_code": {
+          "type": "integer",
+          "maximum": 499,
+          "minimum": 400
+        },
+        "content_type": {
+          "type": "string",
+          "enum": [
+            "application/json",
+            "text/html",
+            "text/xml",
+            "text/plain"
+          ]
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CustomRuleset": {
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "ref",
+        "rules"
+      ]
+    },
+    "Entrypoint": {
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "account",
+            "zone"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "root",
+            "zone"
+          ],
+          "description": "Cloudflare ruleset kind. Account entry points are root. Zone entry points are zone. Omit to accept that default."
+        },
+        "description": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "type": "array",
+          "description": "Rules run in list order inside this entry point."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "ref",
+        "scope",
+        "rules"
+      ]
+    },
+    "Expectation": {
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "block",
+            "managed_challenge",
+            "js_challenge",
+            "challenge",
+            "log",
+            "allow"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "description": "Ref of the rule that decides the outcome, or the id of a stubbed managed rule."
+        },
+        "matched": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Every matched rule ref, in evaluation order."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "action"
+      ]
+    },
+    "Logging": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ManagedRule": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "block",
+            "challenge",
+            "js_challenge",
+            "managed_challenge",
+            "log"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "expression": {
+          "type": "string"
+        },
+        "expression_status": {
+          "type": "string",
+          "enum": [
+            "known",
+            "unknown"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id"
+      ]
+    },
+    "ManagedRuleset": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "True only when every rule in the deployed ruleset is listed. A partial catalog cannot prove a request is allowed."
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/ManagedRule"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id"
+      ]
+    },
+    "Metadata": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable name. A TestSuite selects a Ruleset by this name."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "Overrides": {
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "block",
+            "challenge",
+            "js_challenge",
+            "managed_challenge",
+            "log"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "categories": {
+          "items": {
+            "$ref": "#/$defs/CategoryOverride"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/RuleOverride"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "PhaseBlock": {
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/PhaseName"
+        },
+        "entrypoints": {
+          "items": {
+            "$ref": "#/$defs/Entrypoint"
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Account entry points must be listed before zone entry points."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "entrypoints"
+      ]
+    },
+    "PhaseName": {
+      "type": "string",
+      "enum": [
+        "http_request_dynamic_redirect",
+        "http_request_sanitize",
+        "http_request_transform",
+        "http_config_settings",
+        "http_request_origin",
+        "ddos_l7",
+        "http_request_firewall_custom",
+        "http_ratelimit",
+        "http_request_firewall_managed",
+        "http_request_sbfm",
+        "http_request_redirect",
+        "http_request_late_transform",
+        "http_request_cache_settings",
+        "http_request_snippets",
+        "http_request_cloud_connector",
+        "http_response_firewall_custom",
+        "http_custom_errors",
+        "http_response_headers_transform",
+        "http_response_compression",
+        "http_response_firewall_managed",
+        "http_log_custom_fields",
+        "http_response_cache_settings",
+        "ddos_l4",
+        "magic_transit",
+        "magic_transit_managed",
+        "magic_transit_ratelimit",
+        "magic_transit_ids_managed"
+      ],
+      "description": "Cloudflare ruleset phase. Ordered HTTP phases must appear in Cloudflare's order."
+    },
+    "RateLimit": {
+      "properties": {
+        "characteristics": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "period": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Window length in seconds."
+        },
+        "requests_per_period": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mitigation_timeout": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds the action stays in force. Zero means throttle."
+        },
+        "counting_expression": {
+          "type": "string",
+          "description": "Defaults to the rule expression. An empty string also means the default."
+        },
+        "requests_to_origin": {
+          "type": "boolean",
+          "description": "When true, only requests that reach the origin are counted."
+        },
+        "score_per_period": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "score_response_header_name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "characteristics",
+        "period"
+      ]
+    },
+    "RateLimitSim": {
+      "properties": {
+        "window": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "sliding"
+          ],
+          "description": "fixed (default) or sliding. The runner warns when the case outcome depends on this choice."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Request": {
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD",
+            "OPTIONS"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ip": {
+          "type": "string",
+          "description": "Value the engine exposes as ip.src."
+        },
+        "country": {
+          "type": "string"
+        },
+        "asn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "colo": {
+          "type": "string",
+          "description": "Synthetic cf.colo.id. Omitting it does not mean the request was counted globally."
+        },
+        "bot_score": {
+          "type": "integer",
+          "maximum": 99,
+          "minimum": 1,
+          "description": "Value the engine exposes as cf.bot_management.score."
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "Header names should already be lowercase."
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "method",
+        "url"
+      ]
+    },
+    "Rule": {
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable author or import ref. Test expectations use this value."
+        },
+        "id": {
+          "type": "string",
+          "description": "Cloudflare rule id when one is known."
+        },
+        "description": {
+          "type": "string"
+        },
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Cloudflare Rules language expression. M0 does not evaluate it."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "block",
+            "challenge",
+            "js_challenge",
+            "managed_challenge",
+            "log",
+            "skip",
+            "execute",
+            "allow",
+            "bypass"
+          ]
+        },
+        "action_parameters": {
+          "$ref": "#/$defs/ActionParameters"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Defaults to true when omitted."
+        },
+        "logging": {
+          "$ref": "#/$defs/Logging"
+        },
+        "ratelimit": {
+          "$ref": "#/$defs/RateLimit"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unresolved": {
+          "items": {
+            "$ref": "#/$defs/Unresolved"
+          },
+          "type": "array",
+          "description": "References the importer could not reduce. Marker is always unknown."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "ref",
+        "expression",
+        "action"
+      ]
+    },
+    "RuleOverride": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "block",
+            "challenge",
+            "js_challenge",
+            "managed_challenge",
+            "log"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "score_threshold": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id"
+      ]
+    },
+    "Ruleset": {
+      "properties": {
+        "apiVersion": {
+          "type": "string",
+          "enum": [
+            "firerunner/v1"
+          ],
+          "description": "Document version. Only firerunner/v1 is accepted."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Ruleset"
+          ]
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/RulesetSpec"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ]
+    },
+    "RulesetSpec": {
+      "properties": {
+        "zone": {
+          "$ref": "#/$defs/Zone"
+        },
+        "phases": {
+          "items": {
+            "$ref": "#/$defs/PhaseBlock"
+          },
+          "type": "array",
+          "minItems": 1
+        },
+        "custom_rulesets": {
+          "items": {
+            "$ref": "#/$defs/CustomRuleset"
+          },
+          "type": "array",
+          "description": "Custom rulesets executed by an execute rule. These are not phase entry points."
+        },
+        "managed_rulesets": {
+          "items": {
+            "$ref": "#/$defs/ManagedRuleset"
+          },
+          "type": "array",
+          "description": "Stub catalog for managed rulesets. A partial catalog must not be treated as proof that some other managed rule does not match."
+        },
+        "skip": {
+          "$ref": "#/$defs/SkipPolicy"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone",
+        "phases"
+      ]
+    },
+    "SkipPolicy": {
+      "properties": {
+        "account_phases_propagate_to_zone": {
+          "type": "boolean",
+          "description": "When true, an account-level phases skip also skips that phase at the zone. Default false. Live mode must confirm this before anyone relies on true."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Source": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "terraform": {
+          "type": "string",
+          "description": "Terraform resource address, such as cloudflare_ruleset.zone_custom.rules[0]."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Step": {
+      "properties": {
+        "at": {
+          "type": "string",
+          "minLength": 1,
+          "description": "RFC3339 timestamp. Later steps must not go backwards."
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "expect": {
+          "$ref": "#/$defs/Expectation"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "at",
+        "request",
+        "expect"
+      ]
+    },
+    "TestSuite": {
+      "properties": {
+        "apiVersion": {
+          "type": "string",
+          "enum": [
+            "firerunner/v1"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "TestSuite"
+          ]
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/TestSuiteSpec"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ]
+    },
+    "TestSuiteSpec": {
+      "properties": {
+        "ruleset": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rate_limit": {
+          "$ref": "#/$defs/RateLimitSim",
+          "description": "Default rate-limit simulation for every case. A case can override it."
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/Case"
+          },
+          "type": "array",
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "ruleset",
+        "cases"
+      ]
+    },
+    "Unresolved": {
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Source reference, such as var.office_cidr or local.expr."
+        },
+        "marker": {
+          "type": "string",
+          "enum": [
+            "unknown"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "ref",
+        "marker"
+      ]
+    },
+    "Zone": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Hostname of the zone, such as shop.example.com."
+        },
+        "id": {
+          "type": "string",
+          "description": "Cloudflare zone id, recorded for import provenance. Validate never contacts the API."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Ruleset"
+    },
+    {
+      "$ref": "#/$defs/TestSuite"
+    }
+  ],
+  "title": "Firerunner document",
+  "description": "Firerunner v1 configuration. Generated from internal/model. Do not edit schema/firerunner-v1.schema.json by hand; run make schema."
+}

@@ -1,0 +1,28 @@
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: broken-phase-order
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_managed
+      entrypoints:
+        - ref: managed-first
+          scope: zone
+          kind: zone
+          rules:
+            - ref: execute-managed
+              expression: "true"
+              action: execute
+              action_parameters:
+                id: efb7b8c949ac4650a09736fc376e9aee
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: custom-second
+          scope: zone
+          kind: zone
+          rules:
+            - ref: block-later
+              expression: "true"
+              action: block

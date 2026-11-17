@@ -1,0 +1,619 @@
+# Firerunner design
+
+Firerunner is an offline test tool for stacked Cloudflare WAF configuration. It loads custom rules, rate limiting rules, managed ruleset deployments, and skip rules, then tells you what a request sequence would do before that configuration reaches production.
+
+M0 validates `firerunner/v1` YAML. It does not evaluate rules, import Terraform, or contact Cloudflare. Later milestones are specified here so the model does not have to be redesigned when they land. [docs/ROADMAP.md](ROADMAP.md) splits that work into reviewable pull requests.
+
+This document was checked against Cloudflare's public docs on 2026-11-17. Where those docs disagree, or where they do not specify a behavior the engine needs, the gap is called out. Those gaps are not filled with guesses.
+
+## Architecture
+
+```
+YAML (firerunner/v1) ──┐
+                       ├─► model ─► engine ─► test result / lint
+Terraform (HCL, M2) ───┘              ▲
+                                      │
+                         managed-rule stubs, tri-state unknown
+```
+
+| Piece | Package, when it exists | Role |
+| --- | --- | --- |
+| CLI | `cmd/firerunner`, `internal/cli` | `validate` (M0), `test` (M1), `import` (M2), `lint` (M3) |
+| Loader | `internal/load` | YAML, JSON Schema, source positions |
+| Model | `internal/model` | The types below, plus cross-field checks |
+| Schema | `schema/firerunner-v1.schema.json` | Generated from the Go types |
+| Engine | M1, not in the tree | Rules language subset, phase walk, rate-limit replay, managed stubs |
+| Importer | M2 | `hashicorp/hcl/v2` only. No Terraform CLI, no Cloudflare API |
+| Analysis | M3 | Shadowing, overlap, over-broad skip. Each finding is proven or heuristic |
+| Reports | M4 | JUnit, SARIF, GitHub Action |
+| Live mode | M5 | Optional HTTP checks against an allowlisted zone. Specified below, not built |
+
+The binary is a single static Go executable. CI in M0 runs `go vet`, `go test`, and golangci-lint. The product GitHub Action is M4.
+
+Firerunner does not load dotenv files and does not read a Cloudflare token. Live mode, when it exists, will read a token from the process environment only after the guardrails below have passed.
+
+## Internal model
+
+```
+zone
+  phases, in Cloudflare order
+    entry point rulesets, account then zone
+      rules, in list order
+        ref and optional Cloudflare id
+        expression
+        action and action_parameters
+        enabled
+        source (file:line, Terraform address, or both)
+```
+
+An entry point is the ruleset boundary inside a phase. That boundary is what makes "skip the rest of this ruleset" (`ruleset: current`) different from "skip the rest of this phase" (`phase: current`). A flat rule list cannot express that.
+
+For one phase, Cloudflare evaluates the account entry point before the zone entry point ([Phases](https://developers.cloudflare.com/ruleset-engine/about/phases/)). `validate` rejects a document that lists a zone entry point and then an account entry point in the same phase.
+
+### Phase order
+
+Request phases, then response phases, from the [phases list](https://developers.cloudflare.com/ruleset-engine/reference/phases-list/). `http_ratelimit` appears once, at its request position. The same phase is also listed among response phases because a counting expression that reads the response is counted after the response is sent ([rate limiting parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/)). That is one ruleset, not two.
+
+| Order | Phase | What runs |
+| --- | --- | --- |
+| 0 | `http_request_dynamic_redirect` | Single Redirects |
+| 1 | `http_request_sanitize` | URL normalization |
+| 2 | `http_request_transform` | URL Rewrite Rules |
+| 3 | `http_config_settings` | Configuration Rules |
+| 4 | `http_request_origin` | Origin Rules |
+| 5 | `ddos_l7` | HTTP DDoS configuration. Rules are not executed at this stage |
+| 6 | `http_request_firewall_custom` | Custom rules |
+| 7 | `http_ratelimit` | Rate limiting rules |
+| 8 | `http_request_firewall_managed` | WAF Managed Rules |
+| 9 | `http_request_sbfm` | Super Bot Fight Mode |
+| 10 | `http_request_redirect` | Bulk Redirects |
+| 11 | `http_request_late_transform` | Request Header Transform Rules |
+| 12 | `http_request_cache_settings` | Cache Rules |
+| 13 | `http_request_snippets` | Snippets |
+| 14 | `http_request_cloud_connector` | Cloud Connector |
+| 15 | `http_response_firewall_custom` | Response firewall |
+| 16 | `http_custom_errors` | Custom Errors |
+| 17 | `http_response_headers_transform` | Response Header Transform Rules |
+| 18 | `http_response_compression` | Compression Rules |
+| 19 | `http_response_firewall_managed` | Sensitive Data Detection |
+| 20 | `http_log_custom_fields` | Logpush custom fields |
+
+The security slice inside that list is `ddos_l7`, custom rules, rate limiting, managed rules, then Super Bot Fight Mode ([feature interoperability](https://developers.cloudflare.com/waf/feature-interoperability/)). A terminating action stops later phases for that request.
+
+`validate` also accepts names the provider publishes and the phases list does not order. They warn and are ignored for the order check:
+
+- `http_response_cache_settings` is on [`cloudflare_ruleset`](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/ruleset) and was not on the phases list.
+- `http_request_snippets` and `http_request_cloud_connector` are on the phases list and were not in that provider enum.
+- Network-layer names (`ddos_l4`, `magic_transit`, `magic_transit_managed`, `magic_transit_ratelimit`, `magic_transit_ids_managed`) warn that the HTTP engine does not simulate them.
+
+Any other name is an error. Internal phases that the phases list leaves unnamed (Waiting Room, API Shield detection, API Shield mitigation, Access, Managed Transforms) cannot be represented until Cloudflare publishes stable names.
+
+`ddos_l7` warns on every use: the phases list says the phase is for configuration and the rules are not executed there.
+
+### Ruleset kind
+
+Zone entry points are kind `zone`. Account entry points are kind `root`. That is what the Rulesets API returns for a zone entry point, and what the managed-ruleset Terraform sample uses ([Cloudflare Managed Ruleset](https://developers.cloudflare.com/waf/managed-rules/reference/cloudflare-managed-ruleset/), [WAF phases](https://developers.cloudflare.com/waf/reference/phases/)).
+
+The provider's generic `cloudflare_ruleset` example pairs `kind = "root"` with a zone id. Firerunner does not follow that example. `validate` rejects a zone entry point whose kind is not `zone`, and an account entry point whose kind is not `root`. Omit `kind` to accept the default for the scope.
+
+Custom rulesets (kind `custom`) are not entry points. They live in `spec.custom_rulesets` and are pulled in by an `execute` rule. Managed rulesets are a stub catalog, not an entry point.
+
+## v1 YAML
+
+Two documents, one or many files, YAML `---` separators allowed. `apiVersion` is `firerunner/v1`. `kind` is `Ruleset` or `TestSuite`.
+
+The JSON Schema is generated from `internal/model` (`make schema`) and published at `schema/firerunner-v1.schema.json`. The loader validates each document against `#/$defs/Ruleset` or `#/$defs/TestSuite`, then runs the cross-field checks. Schema failures name the file, line, column, and JSON pointer:
+
+```text
+error: testdata/invalid/missing-action.yaml:15:15: /spec/phases/0/entrypoints/0/rules/0: missing property 'action'
+```
+
+Unknown fields fail. Warnings print and still exit 0. Errors exit 1.
+
+### Ruleset
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `metadata.name` | yes | Name a TestSuite points at |
+| `spec.zone.name` | yes | Zone hostname. Never used as an API call |
+| `spec.zone.id` | no | Recorded zone id. Validate does not contact Cloudflare |
+| `spec.phases` | yes, at least one | Phase blocks in Cloudflare order. A phase name may appear once |
+| `spec.phases[].name` | yes | A phase from the table above |
+| `spec.phases[].entrypoints` | yes, at least one | Account entry points first, then zone |
+| `spec.phases[].entrypoints[].ref` | yes | Stable name of this entry point |
+| `spec.phases[].entrypoints[].scope` | yes | `account` or `zone` |
+| `spec.phases[].entrypoints[].kind` | no | `root` for account, `zone` for zone |
+| `spec.phases[].entrypoints[].rules` | yes | Ordered rules. The array may be empty |
+| `spec.custom_rulesets` | no | Kind `custom` rulesets referenced by `execute` |
+| `spec.managed_rulesets` | no | Stub catalog. `complete: true` means every deployed rule is listed |
+| `spec.skip.account_phases_propagate_to_zone` | no | Default false. An account `phases` skip stays at the account. `true` also skips that phase on the zone |
+
+### Rule
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `ref` | yes | Stable id used by tests. Unique in the document |
+| `id` | no | Cloudflare rule id when one is known |
+| `description` | no | Human label |
+| `expression` | yes | Cloudflare Rules language. M0 does not parse it |
+| `action` | yes | `block`, `challenge`, `js_challenge`, `managed_challenge`, `log`, `skip`, `execute`, plus legacy `allow` and `bypass` |
+| `enabled` | no | Omitted means enabled |
+| `action_parameters` | when the action needs it | Skip targets, execute target, overrides, block response |
+| `logging.enabled` | no | Skip logging. Omitted on a skip rule means enabled, which is Cloudflare's default ([skip options](https://developers.cloudflare.com/waf/custom-rules/skip/options/)) |
+| `ratelimit` | on every rule in `http_ratelimit` | Counting and mitigation. Illegal on any other phase |
+| `source.file`, `source.line`, `source.column` | filled by the loader when omitted | Location in the file being validated |
+| `source.terraform` | no | Address such as `cloudflare_ruleset.zone_level_managed_waf.rules[1]` |
+| `unresolved` | no | `{ref, marker: unknown, message}`. The only marker is `unknown` |
+
+Legacy `allow` warns: it is a terminating firewall-rule action, and custom rules have no Allow ([phase interactions](https://developers.cloudflare.com/waf/troubleshooting/phase-interactions/)). Legacy `bypass` warns and requires `action_parameters.products`. The importer should emit `skip` instead. `ban` and `simulate` are not actions in v1; the importer maps them before it writes YAML.
+
+`challenge` is Interactive Challenge, `js_challenge` is Non-Interactive Challenge, `managed_challenge` is Managed Challenge. Those are the API names ([actions reference](https://developers.cloudflare.com/ruleset-engine/rules-language/actions/)).
+
+### Skip parameters
+
+At least one of `ruleset`, `phase`, `phases`, `products`, `rulesets`, or `rules` is required.
+
+| Field | Legal value | Effect, per Cloudflare |
+| --- | --- | --- |
+| `ruleset` | `current` | Skip the remaining rules in this entry point |
+| `phase` | `current` | Skip the remaining rules in this phase, including rulesets executed later. Zone `http_request_firewall_custom` only |
+| `phases` | `http_ratelimit`, `http_request_sbfm`, `http_request_firewall_managed` | Skip those phases |
+| `products` | `zoneLockdown`, `uaBlock`, `bic`, `hot`, `securityLevel`, `rateLimit`, `waf` | Skip legacy products that are outside the Ruleset Engine. Names are case-sensitive |
+| `rulesets` | ruleset ids | Skip those rulesets |
+| `rules` | map of ruleset id to rule ids | Skip those rules inside an executed ruleset |
+
+Incompatibilities enforced because the provider schema states them: `ruleset` with `rulesets`, `ruleset` with `rules`, `phases` with `rulesets`, `phase` with `rulesets`. `ruleset`, `phases`, and `products` may be combined ([skip API examples](https://developers.cloudflare.com/waf/custom-rules/skip/api-examples/)).
+
+A skip rule in `http_request_firewall_managed` only skips `execute` rules listed after it ([Managed Rules](https://developers.cloudflare.com/waf/managed-rules/)). Place exceptions first.
+
+`phase: current` is documented by Cloudflare and was not a field on the provider schema page fetched for this design (that page has `phases`, `ruleset`, `rulesets`, `rules`, and `products`). v1 YAML accepts it. The importer warns when the Terraform it is reading cannot represent it.
+
+### Execute and overrides
+
+`execute` requires `action_parameters.id` (a Cloudflare ruleset id) or `action_parameters.ruleset_ref` (a `custom_rulesets[].ref`; this key is Firerunner-only). An id that is not in the catalog warns: the engine result is `unknown`.
+
+Override precedence, highest first, is rule, then category, then ruleset ([override a managed ruleset](https://developers.cloudflare.com/ruleset-engine/managed-rulesets/override-managed-ruleset/)). When one rule has several overridden tags, the last matching category in the list wins. Exceptions win over overrides ([managed rulesets](https://developers.cloudflare.com/waf/account/managed-rulesets/)).
+
+Override actions are `block`, `log`, `challenge`, `js_challenge`, and `managed_challenge`. Ruleset and category overrides also apply to rules added to the managed ruleset later. Rule overrides do not.
+
+A block `response` is optional and only legal on `action: block`. `status_code` is 400–499 (default 429 for rate limiting). `content_type` is `application/json`, `text/html`, `text/xml`, or `text/plain` ([rate limiting parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/)).
+
+### Rate limit object
+
+Required on each rule in `http_ratelimit`. The rule action is `block`, `challenge`, `js_challenge`, `managed_challenge`, or `log`.
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `characteristics` | yes | Must include `cf.colo.id`. `ip.src` and `cf.unique_visitor_id` together are an error |
+| `period` | yes | Window length in seconds, at least 1 |
+| `requests_per_period` | one of these two | Request threshold |
+| `score_per_period` | one of these two | Complexity threshold. Requires `score_response_header_name` |
+| `mitigation_timeout` | yes | Seconds the action stays in force. `0` throttles |
+| `counting_expression` | no | Defaults to the rule expression. `""` also means the default |
+| `requests_to_origin` | no | `true` counts only requests that reach the origin |
+
+`cf.colo.id` is mandatory in the API and must not be used inside an expression ([parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/)). Setting both thresholds warns: the docs do not say which one wins.
+
+`mitigation_timeout: 0` is request throttling. A positive value applies the action for that many seconds after it first fires, including while the rate drops. Free, Pro, and Business plans must use `0` with a challenge action; Enterprise may use either. Firerunner records the number and does not know the plan.
+
+The dashboard option "also apply to cached assets" is the opposite of `requests_to_origin`. `requests_to_origin: true` counts origin requests only.
+
+A counting expression that reads the response is evaluated after the response, so it cannot mitigate the request that produced that response. The rule expression itself cannot contain response fields. A custom counting expression does not automatically include the rule expression; authors who want both have to write both.
+
+### Managed-rule stubs
+
+```yaml
+managed_rulesets:
+  - id: efb7b8c949ac4650a09736fc376e9aee
+    name: Cloudflare Managed Ruleset
+    complete: false
+    rules:
+      - id: 5de7edfa648c4d6891dc3e7f84534ffa
+        expression_status: unknown
+```
+
+`efb7b8c949ac4650a09736fc376e9aee` is the Cloudflare Managed Ruleset id, and `5de7edfa648c4d6891dc3e7f84534ffa` is the rule id in Cloudflare's Terraform sample. The sample does not publish that rule's expression or default action, so the stub sets `expression_status: unknown` and leaves `expression` empty. An override of a rule id that is missing from the catalog warns.
+
+`complete` defaults to false. A partial catalog is not evidence that some unlisted rule does not match. When a request still executes that ruleset, the case result is `inconclusive`. That status is not a pass and not a wrong-action failure. `complete: true` is an assertion by the author that the catalog is exhaustive.
+
+### TestSuite
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same `validate` run |
+| `spec.cases[].name` | yes | Unique in the suite |
+| `request` or `sequence` | exactly one | A single request, or timestamped steps |
+| `expect` | yes on a single request and on every step | The outcome |
+| `sequence[].at` | yes | RFC3339. A later step must not go backwards. Equal timestamps keep document order |
+| `spec.rate_limit.window` | no | `fixed` (default) or `sliding`, for every case |
+| `spec.cases[].rate_limit.window` | no | Overrides the suite window for that case |
+
+`expect.action` is `block`, `managed_challenge`, `js_challenge`, `challenge`, `log`, or `allow`. `allow` means no terminating action. It is the test outcome for "the request proceeds", including a request that matched `skip`.
+
+`expect.rule` is the rule `ref`, or the id of a stubbed managed rule, that decides the outcome. `expect.matched` lists every match in evaluation order. `validate` checks that those refs exist, that entry-point refs are in document order, that a managed rule id is listed after the `execute` rule for its ruleset, and that the action agrees with a non-`execute` rule (`skip` agrees with `allow`). It does not evaluate expressions.
+
+### Request
+
+| Field | Required | Exposed to the engine as |
+| --- | --- | --- |
+| `method` | yes | `http.request.method`. `GET POST PUT PATCH DELETE HEAD OPTIONS` |
+| `url` | yes | Absolute URL. The host should be `spec.zone.name` (warning otherwise) |
+| `ip` | no | `ip.src`. Must parse as an IP |
+| `country` | no | `ip.src.country`, two letters |
+| `asn` | no | `ip.src.asnum` |
+| `colo` | no | Synthetic `cf.colo.id`. Omitting it does not mean the counter is global |
+| `bot_score` | no | `cf.bot_management.score`, integer 1–99 |
+| `headers` | no | Lowercase names. `user-agent` feeds `http.user_agent` |
+| `body` | no | Raw body |
+
+A missing field that an expression reads evaluates as `unknown`, not as a default IP, score, or country.
+
+## Example
+
+`examples/shop.ruleset.yaml` and `examples/shop.tests.yaml` are the normative example. `firerunner validate examples` checks them. They are copied here so this document stands alone.
+
+The managed ruleset runs only on WordPress paths. Homepage, `/admin`, `/login`, and `/healthz` therefore do not depend on the partial stub. A `true` execute expression would make those requests inconclusive until the catalog is complete.
+
+```yaml
+# Stacked zone WAF for shop.example.com.
+# M0 checks this document. It does not evaluate the expressions.
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: shop-example
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          name: Zone custom rules
+          scope: zone
+          kind: zone
+          rules:
+            - ref: skip-healthz
+              description: Office probes to /healthz skip the rest of this ruleset, rate limiting, and managed rules.
+              expression: 'http.request.uri.path eq "/healthz" and ip.src in {203.0.113.0/24}'
+              action: skip
+              enabled: true
+              action_parameters:
+                ruleset: current
+                phases:
+                  - http_ratelimit
+                  - http_request_firewall_managed
+              logging:
+                enabled: true
+            - ref: log-admin-probes
+              description: Record admin paths and keep evaluating later rules.
+              expression: 'starts_with(http.request.uri.path, "/admin")'
+              action: log
+              enabled: true
+            - ref: block-scanners
+              description: Block common scanner user agents.
+              expression: 'http.user_agent contains "sqlmap" or http.user_agent contains "nikto"'
+              action: block
+              enabled: true
+            - ref: challenge-login-bots
+              description: Managed-challenge low bot scores that post to /login.
+              expression: 'http.request.method eq "POST" and http.request.uri.path eq "/login" and cf.bot_management.score lt 30'
+              action: managed_challenge
+              enabled: true
+    - name: http_ratelimit
+      entrypoints:
+        - ref: zone-rate-limit
+          name: Zone rate limiting rules
+          scope: zone
+          kind: zone
+          rules:
+            - ref: login-rate-limit
+              description: Challenge a client IP after the /login POST rate is exceeded, for 10 minutes.
+              expression: 'http.request.method eq "POST" and http.request.uri.path eq "/login"'
+              action: managed_challenge
+              enabled: true
+              ratelimit:
+                characteristics:
+                  - cf.colo.id
+                  - ip.src
+                period: 60
+                requests_per_period: 5
+                mitigation_timeout: 600
+    - name: http_request_firewall_managed
+      entrypoints:
+        - ref: zone-managed
+          name: Zone managed rules entry point
+          scope: zone
+          kind: zone
+          rules:
+            - ref: skip-wp-login-false-positive
+              description: Skip one managed rule on wp-login. This rule is listed before the execute rule it skips.
+              expression: 'http.request.uri.path eq "/wp-login.php"'
+              action: skip
+              enabled: true
+              action_parameters:
+                rules:
+                  efb7b8c949ac4650a09736fc376e9aee:
+                    - 5de7edfa648c4d6891dc3e7f84534ffa
+            - ref: execute-cloudflare-managed
+              description: Cloudflare Managed Ruleset on WordPress paths. WordPress-tagged rules log. One rule is overridden to log, using the rule id from Cloudflare's Terraform example. The expression is scoped so the tests for other paths do not depend on a partial managed-rule catalog.
+              expression: 'starts_with(http.request.uri.path, "/wp-") or http.request.uri.path eq "/xmlrpc.php"'
+              action: execute
+              enabled: true
+              action_parameters:
+                id: efb7b8c949ac4650a09736fc376e9aee
+                overrides:
+                  categories:
+                    - category: wordpress
+                      action: log
+                      enabled: true
+                  rules:
+                    - id: 5de7edfa648c4d6891dc3e7f84534ffa
+                      action: log
+                      enabled: true
+              source:
+                terraform: cloudflare_ruleset.zone_level_managed_waf.rules[1]
+  managed_rulesets:
+    - id: efb7b8c949ac4650a09736fc376e9aee
+      name: Cloudflare Managed Ruleset
+      description: Partial stub. complete is false, so unlisted managed rules must not be treated as non-matches.
+      rules:
+        - id: 5de7edfa648c4d6891dc3e7f84534ffa
+          description: Stub for the rule id in Cloudflare's managed-ruleset Terraform example. The real expression and default action are not copied here.
+          expression_status: unknown
+```
+
+```yaml
+# Cases for examples/shop.ruleset.yaml.
+# Fixed window is the default. The action trips when the count exceeds
+# requests_per_period, so the 6th POST trips a threshold of 5.
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: shop-example-tests
+spec:
+  ruleset: shop-example
+  cases:
+    - name: healthcheck from the office range is skipped
+      request:
+        method: GET
+        url: https://shop.example.com/healthz
+        ip: 203.0.113.10
+      expect:
+        action: allow
+        rule: skip-healthz
+        matched:
+          - skip-healthz
+    - name: healthcheck from outside the office range is allowed
+      request:
+        method: GET
+        url: https://shop.example.com/healthz
+        ip: 198.51.100.10
+      expect:
+        action: allow
+    - name: scanner user agent on an admin path is blocked after being logged
+      request:
+        method: GET
+        url: https://shop.example.com/admin/config
+        ip: 203.0.113.40
+        headers:
+          user-agent: sqlmap/1.8
+      expect:
+        action: block
+        rule: block-scanners
+        matched:
+          - log-admin-probes
+          - block-scanners
+    - name: admin path without a scanner user agent is only logged
+      request:
+        method: GET
+        url: https://shop.example.com/admin
+        ip: 203.0.113.41
+        headers:
+          user-agent: Mozilla/5.0
+      expect:
+        action: log
+        rule: log-admin-probes
+        matched:
+          - log-admin-probes
+    - name: low bot score posting to login is challenged
+      request:
+        method: POST
+        url: https://shop.example.com/login
+        ip: 203.0.113.42
+        bot_score: 10
+        colo: test-colo
+      expect:
+        action: managed_challenge
+        rule: challenge-login-bots
+        matched:
+          - challenge-login-bots
+    - name: homepage is allowed
+      request:
+        method: GET
+        url: https://shop.example.com/
+        ip: 203.0.113.43
+      expect:
+        action: allow
+    - name: sixth login POST in a minute is rate limited
+      sequence:
+        - at: "2026-11-17T00:00:00Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:10Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:20Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:30Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:40Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:50Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: managed_challenge
+            rule: login-rate-limit
+            matched:
+              - login-rate-limit
+```
+
+The login sequence uses the default fixed window. The action trips when the counted requests in that window exceed `requests_per_period`, so the 6th POST trips a threshold of 5. The runner warns when that result would change under a sliding window or under a greater-or-equal comparison.
+
+## Terraform import
+
+M2 parses HCL with `hashicorp/hcl/v2`. It does not run Terraform and does not call the Cloudflare API. Provider v4 and v5 are both in scope. The v5 upgrade guide is [Upgrading to version 5](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-upgrade).
+
+| Source | What the file contains | Model |
+| --- | --- | --- |
+| `cloudflare_ruleset`, v4 | Repeated `rules { }` blocks, in source order. `action_parameters { }`, `ratelimit { }`, `logging { }`, `overrides { }` are blocks | One entry point per resource. Phase, kind, and scope come from `phase`, `kind`, and whether `zone_id` or `account_id` is set. Rule order is block order |
+| `cloudflare_ruleset`, v5 | `rules = [ ... ]`. `action_parameters = { }` is one object | Same fields. List order is rule order |
+| v5 `ratelimit` and `overrides` | The upgrade guide describes a list of objects. The resource schema and the managed-ruleset Terraform sample show one object | Accept a v4 block, a v5 object, or a one-element list. More than one list element warns and the value is `unknown`. Elements are not merged |
+| `rules[].ref`, `rules[].id` | Provider `ref`, API id | `ref` and `id` |
+| `rules[].enabled` | Boolean, default true when omitted | `enabled` |
+| `rules[].expression` | Rules language, or an expression that interpolates Terraform values | Expression text kept. Unresolved references listed under `unresolved` |
+| Skip `action_parameters` | `ruleset`, `phases`, `products`, `rulesets`, `rules` | The same keys. `phase = "current"` warns if the HCL cannot represent it |
+| `execute` plus `overrides` | Ruleset id, category overrides, rule overrides | `action: execute` and `action_parameters.overrides` |
+| `cloudflare_filter` plus `cloudflare_firewall_rule`, v4 | Filter expression is already Rules language. Rule action is `block`, `challenge`, `allow`, `js_challenge`, `managed_challenge`, `log`, or `bypass`. `products` on `bypass` uses the same product names as Skip. `priority`: a lower number is higher priority. Rules with a priority are sequenced before rules without one ([v4 firewall rule](https://registry.terraform.io/providers/cloudflare/cloudflare/4.52.7/docs/resources/firewall_rule)) | One rule in `http_request_firewall_custom`, ordered by priority. Equal priorities keep source order and warn, because the tie break is not documented. `paused` becomes `enabled: false`. `bypass` becomes `skip` with those products. `allow` stays `allow` and warns |
+| `cloudflare_rate_limit`, v4 | `threshold`, `period`, `action.mode` (`simulate`, `ban`, `challenge`, `js_challenge`, `managed_challenge`), `action.timeout`, `match.request.url_pattern`, `correlate.by`. Deprecated on the [v4 page](https://registry.terraform.io/providers/cloudflare/cloudflare/4.52.7/docs/resources/rate_limit); the v5 upgrade guide section reviewed here does not show a conversion | A rule in `http_ratelimit`. `threshold` → `requests_per_period`, `period` → `period`, `timeout` → `mitigation_timeout`. `ban` → `block`. `simulate` → `log`. Challenge modes stay. Default correlation is client IP, so characteristics are `cf.colo.id` and `ip.src`. `correlate.by = "nat"` is `unknown` (it is not rewritten to `cf.unique_visitor_id`). `url_pattern` is a legacy glob, not Rules language, so the expression is left unresolved instead of being translated |
+
+Unresolvable `var`, `local`, module output, or data source: the expression text stays as written, one `unresolved` entry is added with `marker: unknown`, and import prints a warning. The value is not guessed. A `dynamic` block or `for` expression that depends on an unresolved value makes that rule list `unknown` rather than a partial expansion.
+
+The v5 upgrade guide does not document `cloudflare_firewall_rule` or `cloudflare_rate_limit`. The importer treats them as v4 syntax when it sees them. M2 adds an optional `legacy` object if a raw field has nowhere to live; v1 does not have that object yet.
+
+## Engine semantics
+
+M1 implements this. M0 does not.
+
+Evaluation order for one request:
+
+1. Walk phases in the order above. Skip `ddos_l7` execution and network-layer phases.
+2. Inside a phase, run the account entry point, then the zone entry point.
+3. Inside an entry point, run enabled rules in list order. Disabled rules are skipped.
+4. An expression that uses syntax outside the supported subset, or that reads a request field the case did not set, is `unknown`.
+
+`unknown` is a third value. It does not match, and it does not prove a non-match. A test whose result depends on it is `inconclusive`, which is not a pass. `cf.threat_score` is always 0 in current Cloudflare docs ([field reference](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.threat_score/)); the engine should expose 0 and the analysis should not treat it as a risk signal.
+
+Terminating actions, from the actions reference, are `block`, `challenge`, `js_challenge`, `managed_challenge`, and legacy `allow`. They stop later phases. `log` records a match and continues. `skip` records a match and continues, with the selected work removed:
+
+| Target | What is removed |
+| --- | --- |
+| `ruleset: current` | The rest of this entry point |
+| `phase: current` | The rest of this phase, including later `execute` rules |
+| `phases` | Those phases, for this request |
+| `rulesets` | Those `execute` targets |
+| `rules` | Those rule ids inside the named ruleset |
+| `products` | Recorded only. Zone Lockdown, UA Block, Browser Integrity Check, Hotlink Protection, Security Level, legacy rate limiting, and legacy WAF are not simulated. A test that needs them to block is inconclusive |
+
+Account scope, as decided: an account-level skip affects only account-level rules. An account exception does not skip zone managed rules ([WAF exceptions](https://developers.cloudflare.com/waf/managed-rules/waf-exceptions/), and the account sentence in the [actions reference](https://developers.cloudflare.com/ruleset-engine/rules-language/actions/)). The [skip options](https://developers.cloudflare.com/waf/custom-rules/skip/options/) page says something narrower and different: an account rule that uses the `phases` parameter skips those phases at the account and at the zone. That propagation is off unless `spec.skip.account_phases_propagate_to_zone` is true. TODO: confirm that flag against a live zone before treating `true` as production behavior.
+
+Legacy firewall `allow` is its own terminating action. It is not rewritten as `skip`. Custom rules still have no Allow action; a test outcome of `allow` means no terminating action fired.
+
+`execute` runs the target with overrides applied at the position of the execute rule. A partial managed catalog makes the case `inconclusive` if the request was not skipped away from that ruleset. That status is not a pass. A skipped ruleset does not become inconclusive because of the rules that were skipped; other rules in a partial catalog still can.
+
+Rate-limit replay:
+
+- One counter per rule, per colo, per the other characteristic values. The window is `fixed` unless the suite or the case sets `rate_limit.window: sliding`. A case value wins.
+- The action trips when the count in that window is greater than `requests_per_period` (and the same for `score_per_period`). A threshold of 5 trips on the 6th counted request. [Rate limiting parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/) says the rule runs when the rate exceeds the configured requests or score over the period, and it does not say whether the period is a fixed window or a sliding one. The strict greater-than reading follows the words "exceeds" and "over". The runner warns when the case result would differ under the other window, or if the threshold count itself (`count == requests_per_period`) would have been enough.
+- The counting expression defaults to the rule expression.
+- `requests_to_origin: true` counts only when the simulated request is marked as reaching the origin. M1 requests are treated as reaching the origin unless a later field says otherwise. That default must be written down in the M1 PR rather than inferred here.
+- After the threshold is crossed, `mitigation_timeout > 0` applies the action to later matching requests until the timeout ends, from the first mitigated request. `mitigation_timeout: 0` throttles only the requests over the limit.
+- A counting expression that reads the response increments only after that response, and does not mitigate the same step.
+- Missing `colo` uses one synthetic colo for the whole sequence and warns that the test says nothing about per-colo counters.
+
+The grammar for M1 is a documented subset of the [Rules language](https://developers.cloudflare.com/ruleset-engine/rules-language/expressions/): `eq` / `ne`, comparisons, `contains`, `in`, `matches` only if the owner wants regex in that PR, `and` / `or` / `not`, parentheses, `starts_with`, and the fields the request model can supply. [wirefilter](https://github.com/cloudflare/wirefilter) is the Rust and C implementation of the language. Linking it with cgo is an open question; the default proposal is a pure Go subset so the binary stays static. Unsupported syntax is `unknown`.
+
+## Analysis
+
+M3 labels every finding `proven` or `heuristic`. A heuristic is never reported as a proof.
+
+| Check | Proven when | Heuristic otherwise |
+| --- | --- | --- |
+| Unreachable rule | The rule is disabled, or an earlier rule in the same entry point has expression `true` and `ruleset: current` or `phase: current`, and no `unknown` sits in between | The earlier skip looks broad but is not literally `true` |
+| Shadowed rule | A previous terminating rule's expression covers this one for every assignment in the supported grammar, with no `unknown` | Syntactic overlap, sampled requests, or anything outside the grammar |
+| Overlapping rules | The conjunction of two expressions is satisfiable and a second model shows a request that matches only one of them | The expressions share a field and the solver did not finish |
+| Over-broad skip | Expression is `true`, or the skip names every skippable phase and every legacy product | The expression is only a method check, a wide CIDR, or another pattern the owner lists in the M3 PR |
+
+`unknown` in an expression makes a shadow or an unreachable claim heuristic at best. Analysis must not treat `unknown` as true or false.
+
+## Outputs
+
+| Code | When |
+| --- | --- |
+| 0 | Validation succeeded, and every test case passed. Warnings may have been printed. `inconclusive` is not a pass |
+| 1 | A schema error, a semantic error, a failed test, an inconclusive test, or a lint finding the action is configured to fail on |
+| 2 | Usage error, missing path, refused live-mode guardrail, or a command that is not implemented yet |
+
+M0 prints diagnostics to stderr and a one-line summary to stdout. M4 adds:
+
+- `--junit path` for test results
+- `--sarif path` for lint findings, with `file:line` and the proven/heuristic flag in the rule id
+- a composite GitHub Action that runs the binary, uploads both reports, and does not accept a live-mode input
+
+The M0 GitHub workflow only builds and tests the Go module.
+
+## Live mode guardrails
+
+Not implemented. There is no flag. M5 may add HTTP checks against a zone the operator already controls. The design of that mode:
+
+- Off unless `--live` is present. `--live` without the rest of the guardrails exits 2.
+- `--zone` is required and must match an entry in an allowlist file passed with `--allowlist`. The match is on zone id or zone hostname, both listed explicitly. A missing allowlist, an empty allowlist, or a zone that is not listed exits 2 before any socket opens.
+- The only network operation is HTTP to the allowlisted hostname. The tool does not call the Cloudflare API. A future read-only `--pull` of deployed rules is a separate flag, default off, with the same allowlist, and it is out of scope for the first live-mode PR.
+- Request URLs are rewritten to the allowlisted host. Any other host exits 2. Redirects are not followed.
+- `--dry-run` prints the requests and sends nothing. It is the default when `--live` is absent, which is another way of saying live stays off.
+- The runner caps requests per second and total requests. The defaults are conservative (on the order of one request per second and a few dozen requests) and are flags, so a sequence cannot be used to flood the zone.
+- The token, if `--pull` ever exists, comes from the process environment. The tool does not read a dotenv file and does not accept the token as a flag.
+- CI runs live mode only from `workflow_dispatch`, on a protected GitHub environment with required reviewers. Pull requests do not run it.
+- Every live request is logged: time, URL, method, and response status. Bodies of responses are not logged.
+- TODO: before anyone sets `account_phases_propagate_to_zone`, live mode must check an account `phases` skip against the zone phase. Until that check exists, the flag defaults to false.
+
+## Resolved decisions
+
+1. Rate-limit boundary. The window is configurable per test (`rate_limit.window` on the suite or the case) and defaults to `fixed`. "Exceeds" means the count is greater than `requests_per_period`, so a threshold of 5 trips on the 6th counted request. The [parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/) page does not define fixed versus sliding, and its "exceeds" / "over the period" wording is the reason for the strict comparison. When a result depends on the window or on that boundary, the runner warns.
+2. Account-level skip. An account-level skip affects only account-level rules. An account exception does not skip zone managed rules. Propagation of an account `phases` skip onto the zone is behind `spec.skip.account_phases_propagate_to_zone`, default false, because the skip-options page conflicts with the actions reference and the WAF exceptions page. Live mode has a TODO to verify the flag.
+3. A partial managed stub produces `inconclusive`, its own status, and that is not a pass. Legacy firewall `allow` stays a distinct terminating action.
+
+## Open questions
+
+1. Pure Go subset versus cgo to wirefilter. The default proposal is pure Go, with unsupported syntax as `unknown`, so the shipped binary stays static.
+2. `phase: current` is in the WAF skip docs and was absent from the provider schema page. Confirm the provider version that can import and export it.
+3. Order of `http_response_cache_settings`, and whether `http_request_snippets` and `http_request_cloud_connector` are accepted by the provider version you pin.
+4. Tie break for equal `cloudflare_firewall_rule` priorities.
+5. Whether `requests_to_origin` should default to false in the simulator when the field is omitted. The API default is not restated here because the parameters page describes plan-dependent dashboard behavior rather than one JSON default.

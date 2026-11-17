@@ -1,0 +1,130 @@
+# Cases for examples/shop.ruleset.yaml.
+# Fixed window is the default. The action trips when the count exceeds
+# requests_per_period, so the 6th POST trips a threshold of 5.
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: shop-example-tests
+spec:
+  ruleset: shop-example
+  cases:
+    - name: healthcheck from the office range is skipped
+      request:
+        method: GET
+        url: https://shop.example.com/healthz
+        ip: 203.0.113.10
+      expect:
+        action: allow
+        rule: skip-healthz
+        matched:
+          - skip-healthz
+    - name: healthcheck from outside the office range is allowed
+      request:
+        method: GET
+        url: https://shop.example.com/healthz
+        ip: 198.51.100.10
+      expect:
+        action: allow
+    - name: scanner user agent on an admin path is blocked after being logged
+      request:
+        method: GET
+        url: https://shop.example.com/admin/config
+        ip: 203.0.113.40
+        headers:
+          user-agent: sqlmap/1.8
+      expect:
+        action: block
+        rule: block-scanners
+        matched:
+          - log-admin-probes
+          - block-scanners
+    - name: admin path without a scanner user agent is only logged
+      request:
+        method: GET
+        url: https://shop.example.com/admin
+        ip: 203.0.113.41
+        headers:
+          user-agent: Mozilla/5.0
+      expect:
+        action: log
+        rule: log-admin-probes
+        matched:
+          - log-admin-probes
+    - name: low bot score posting to login is challenged
+      request:
+        method: POST
+        url: https://shop.example.com/login
+        ip: 203.0.113.42
+        bot_score: 10
+        colo: test-colo
+      expect:
+        action: managed_challenge
+        rule: challenge-login-bots
+        matched:
+          - challenge-login-bots
+    - name: homepage is allowed
+      request:
+        method: GET
+        url: https://shop.example.com/
+        ip: 203.0.113.43
+      expect:
+        action: allow
+    - name: sixth login POST in a minute is rate limited
+      sequence:
+        - at: "2026-11-17T00:00:00Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:10Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:20Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:30Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:40Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:50Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            bot_score: 80
+            colo: test-colo
+          expect:
+            action: managed_challenge
+            rule: login-rate-limit
+            matched:
+              - login-rate-limit

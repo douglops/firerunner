@@ -1,3 +1,59 @@
-→   yarn -v
-1.22.22
+# Firerunner
 
+Firerunner tests stacked Cloudflare WAF configuration before it reaches production: custom rules, rate limiting, managed rulesets and their overrides, and skip rules, in Cloudflare's phase order.
+
+It is offline. `validate` reads YAML and does not call the Cloudflare API.
+
+## Status
+
+M0 is the scaffold in this repository. The design and the later milestones are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
+
+| Command | Status |
+| --- | --- |
+| `firerunner validate` | Loads `firerunner/v1` YAML, checks the generated JSON Schema, and runs the semantic checks |
+| `firerunner test` | Not implemented (M1). Exits 2 |
+| `firerunner import` | Not implemented (M2). Exits 2 |
+| `firerunner lint` | Not implemented (M3). Exits 2 |
+
+There is no LICENSE file yet. Adding one is the repository owner's decision.
+
+## Quickstart
+
+```sh
+go build -o bin/firerunner ./cmd/firerunner
+./bin/firerunner validate examples
+```
+
+A document that does not match the model exits 1 and names the file, line, and field:
+
+```sh
+./bin/firerunner validate testdata/invalid/missing-action.yaml
+```
+
+```text
+error: testdata/invalid/missing-action.yaml:15:15: /spec/phases/0/entrypoints/0/rules/0: missing property 'action'
+```
+
+Warnings print to stderr and still exit 0. Errors exit 1. Usage errors and the unimplemented commands exit 2.
+
+The example is a zone with a skip, a log rule, a block, a managed challenge, a rate limiting rule, a managed-ruleset exception, and an execute rule with a category override and a rule override. The cases are in `examples/shop.tests.yaml`. They are checked for shape only; nothing is evaluated until M1.
+
+## Development
+
+```sh
+make test
+make vet
+make lint
+make schema
+```
+
+`make schema` rewrites `schema/firerunner-v1.schema.json` from the Go types. `go test` fails if that file drifts.
+
+The module path is `github.com/nullniverse/firerunner`. The Dockerfile builds a static binary and copies it onto `gcr.io/distroless/static-debian12:nonroot`.
+
+```sh
+docker build -t firerunner .
+docker run --rm -v "$PWD:/work" -w /work firerunner validate examples
+```
+
+CI is `.github/workflows/ci.yml` (`go vet`, `go test`, golangci-lint).

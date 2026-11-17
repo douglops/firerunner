@@ -8,12 +8,14 @@ node_modules/
 
 # Build output
 dist/
+/dist/
+bin/
+/bin/
+*.exe
 
 # Test coverage
 coverage/
+coverage.out
 
 # Logs
 *.log
-
-# Go build outputs
-bin/

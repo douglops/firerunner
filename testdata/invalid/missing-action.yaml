@@ -1,0 +1,16 @@
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: broken-missing-action
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: missing-action
+              expression: "true"

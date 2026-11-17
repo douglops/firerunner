@@ -1,21 +1,14 @@
-FROM node:18-alpine
+FROM golang:1.22.12 AS build
 
-# Install Yarn
-RUN apk add --no-cache yarn
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+COPY schema schema
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/firerunner ./cmd/firerunner
 
-WORKDIR /app
-
-# Copy package.json and yarn.lock (if available)
-COPY package.json yarn.lock* ./
-
-# Install dependencies
-RUN yarn install --frozen-lockfile
-
-# Copy the rest of your app's source code
-COPY . .
-
-# Build your app
-RUN yarn build
-
-# Start the app
-CMD ["yarn", "start"]
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/firerunner /firerunner
+USER nonroot:nonroot
+ENTRYPOINT ["/firerunner"]
