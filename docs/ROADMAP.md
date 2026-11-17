@@ -83,13 +83,17 @@ Acceptance:
 
 Unreachable rules (disabled, or behind an earlier `true` skip of the rest of the entry point or phase) and shadows that a small solver can prove inside the M1a grammar. `unknown` blocks a proven claim.
 
-Acceptance: fixtures for a `true` skip that shadows the next rule, a disabled rule, and an `unknown` expression that must not be reported as proven.
+Acceptance:
+
+- [x] Fixtures for a `true` skip that shadows the next rule, a disabled rule, and an `unknown` expression that must not be reported as proven.
 
 ### M3b — Heuristic checks
 
 Overlap and over-broad skip, always labeled heuristic. The patterns that count as over-broad are listed in the PR, starting with the ones in the design.
 
-Acceptance: the shop `skip-healthz` rule is not flagged as over-broad (it names a path and a CIDR). A skip with expression `true` is flagged proven. A skip of every phase with a wide expression is flagged heuristic.
+Acceptance:
+
+- [x] The shop `skip-healthz` rule is not flagged as over-broad (it names a path and a CIDR). A skip with expression `true` is flagged proven. A skip of every phase with a wide expression is flagged heuristic. Wide means a single method check, a CIDR of `0.0.0.0/0` or `::/0`, or one comparison with no `and`/`or`.
 
 ## M4 — CI outputs and the GitHub Action
 

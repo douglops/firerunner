@@ -65,16 +65,3 @@ func NewRoot() *cobra.Command {
 	root.AddCommand(newValidateCmd(), newTestCmd(), newImportCmd(), newLintCmd())
 	return root
 }
-
-func notImplemented(name, milestone, summary string) *cobra.Command {
-	return &cobra.Command{
-		Use:   name,
-		Short: summary,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return &ExitError{
-				Code:    2,
-				Message: fmt.Sprintf("firerunner %s: not implemented (%s)", name, milestone),
-			}
-		},
-	}
-}
