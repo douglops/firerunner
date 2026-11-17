@@ -276,6 +276,11 @@ func ruleFromBag(address string, index int, b *bag, src []byte) (model.Rule, []m
 			Terraform: fmt.Sprintf("%s.rules[%d]", address, index),
 		},
 	}
+	switch rule.Action {
+	case "", "block", "challenge", "js_challenge", "managed_challenge", "log", "skip", "execute", "allow", "bypass":
+	default:
+		diags = append(diags, b.at(model.SevWarning, "rule "+ref+" action "+rule.Action+" is outside the firerunner v1 set and is not simulated"))
+	}
 	if expr := b.expr("expression"); expr != nil {
 		text, refs := expressionText(src, expr)
 		rule.Expression = text
@@ -295,16 +300,28 @@ func ruleFromBag(address string, index int, b *bag, src []byte) (model.Rule, []m
 		diags = append(diags, b.warn("enabled", "rule "+ref+" enabled is unresolved"))
 		rule.Unresolved = append(rule.Unresolved, model.Unresolved{Ref: "enabled", Marker: model.MarkerUnknown, Message: "enabled could not be reduced"})
 	}
-	if ap, ds := actionParams(b); ap != nil {
+	if ap, ds := actionParams(b); ap != nil || len(ds) > 0 {
 		rule.ActionParameters = ap
 		diags = append(diags, ds...)
 	}
-	if lg, ok := nestedOne(b, "logging"); ok && lg.known("enabled") {
-		v := lg.bool("enabled")
-		rule.Logging = &model.Logging{Enabled: &v}
+	if lg, ok := nestedOne(b, "logging"); ok {
+		switch {
+		case lg.unknownList:
+			diags = append(diags, lg.at(model.SevWarning, "rule "+ref+" logging value is unknown and was not guessed"))
+		case lg.known("enabled"):
+			v := lg.bool("enabled")
+			rule.Logging = &model.Logging{Enabled: &v}
+		case lg.present("enabled"):
+			diags = append(diags, lg.warn("enabled", "rule "+ref+" logging.enabled is unresolved"))
+			rule.Unresolved = append(rule.Unresolved, model.Unresolved{Ref: "logging.enabled", Marker: model.MarkerUnknown, Message: "logging.enabled could not be reduced"})
+		}
 	}
-	if rl, ds := rateLimit(b); rl != nil || len(ds) > 0 {
+	if ecc, ok := nestedOne(b, "exposed_credential_check"); ok && !ecc.unknownList {
+		diags = append(diags, ecc.at(model.SevWarning, "rule "+ref+" has exposed_credential_check; that check is not simulated. The rule action still follows the expression"))
+	}
+	if rl, extra, ds := rateLimit(b, src); rl != nil || len(ds) > 0 || len(extra) > 0 {
 		rule.RateLimit = rl
+		rule.Unresolved = append(rule.Unresolved, extra...)
 		diags = append(diags, ds...)
 	}
 	if rule.Source.Terraform != "" {
@@ -325,10 +342,17 @@ func actionParams(b *bag) (*model.ActionParameters, []model.Diagnostic) {
 		return nil, nil
 	}
 	ap := &model.ActionParameters{}
+	var diags []model.Diagnostic
 	ap.ID = nb.string("id")
 	ap.Ruleset = nb.string("ruleset")
 	ap.Phase = nb.string("phase")
 	ap.Version = nb.string("version")
+	if ap.Phase != "" {
+		// Checked against the cloudflare provider v4 and v5 ruleset schemas on
+		// 2026-11-17. Both publish phases, ruleset, rulesets, rules, and
+		// products. Neither lists action_parameters.phase. The API does.
+		diags = append(diags, nb.at(model.SevWarning, "action_parameters.phase is not in the cloudflare provider v4 or v5 ruleset schema; Terraform may reject it. The API value was kept"))
+	}
 	if ss, ok := nb.strings("phases"); ok {
 		ap.Phases = ss
 	}
@@ -343,11 +367,39 @@ func actionParams(b *bag) (*model.ActionParameters, []model.Diagnostic) {
 	}
 	if ov, ok := nestedOne(nb, "overrides"); ok {
 		ap.Overrides = overrides(ov)
+		if ap.Overrides != nil {
+			for _, rule := range ap.Overrides.Rules {
+				if rule.ScoreThreshold != nil {
+					diags = append(diags, nb.at(model.SevWarning, "rule override "+rule.ID+" sets score_threshold, which is recorded and not simulated"))
+				}
+			}
+		}
 	}
-	if ap.ID == "" && ap.Ruleset == "" && ap.Phase == "" && len(ap.Phases) == 0 && len(ap.Products) == 0 && len(ap.Rulesets) == 0 && len(ap.Rules) == 0 && ap.Overrides == nil {
-		return nil, nil
+	ap.Response = blockResponse(nb)
+	if ap.ID == "" && ap.Ruleset == "" && ap.Phase == "" && len(ap.Phases) == 0 && len(ap.Products) == 0 && len(ap.Rulesets) == 0 && len(ap.Rules) == 0 && ap.Overrides == nil && ap.Response == nil {
+		return nil, diags
 	}
-	return ap, nil
+	return ap, diags
+}
+
+func blockResponse(nb *bag) *model.CustomResponse {
+	src := nb
+	if body, ok := nestedOne(nb, "response"); ok && !body.unknownList {
+		src = body
+	} else if !nb.present("content") && !nb.present("content_type") && !nb.present("status_code") {
+		return nil
+	}
+	resp := &model.CustomResponse{
+		Content:     src.string("content"),
+		ContentType: src.string("content_type"),
+	}
+	if src.known("status_code") {
+		resp.StatusCode = src.int("status_code")
+	}
+	if resp.StatusCode == 0 && resp.Content == "" && resp.ContentType == "" {
+		return nil
+	}
+	return resp
 }
 
 func overrides(b *bag) *model.Overrides {
@@ -385,6 +437,10 @@ func overrides(b *bag) *model.Overrides {
 			v := rb.bool("enabled")
 			item.Enabled = &v
 		}
+		if rb.known("score_threshold") {
+			n := rb.int("score_threshold")
+			item.ScoreThreshold = &n
+		}
 		ov.Rules = append(ov.Rules, item)
 	}
 	if len(ov.Rules) == 0 {
@@ -395,6 +451,10 @@ func overrides(b *bag) *model.Overrides {
 					v := rb.bool("enabled")
 					item.Enabled = &v
 				}
+				if rb.known("score_threshold") {
+					n := rb.int("score_threshold")
+					item.ScoreThreshold = &n
+				}
 				ov.Rules = append(ov.Rules, item)
 			}
 		}
@@ -402,21 +462,17 @@ func overrides(b *bag) *model.Overrides {
 	return ov
 }
 
-func rateLimit(b *bag) (*model.RateLimit, []model.Diagnostic) {
+func rateLimit(b *bag, src []byte) (*model.RateLimit, []model.Unresolved, []model.Diagnostic) {
 	nb, ok := nestedOne(b, "ratelimit")
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if nb.unknownList {
-		return nil, []model.Diagnostic{{
-			Severity: model.SevWarning,
-			File:     nb.origin.File,
-			Line:     nb.origin.Line,
-			Column:   nb.origin.Column,
-			Message:  "ratelimit has more than one list element; elements are not merged and the value is unknown",
-		}}
+		return nil, nil, []model.Diagnostic{nb.at(model.SevWarning, "ratelimit has more than one list element; elements are not merged and the value is unknown")}
 	}
 	rl := &model.RateLimit{}
+	var unresolved []model.Unresolved
+	var diags []model.Diagnostic
 	if ss, ok := nb.strings("characteristics"); ok {
 		rl.Characteristics = ss
 	}
@@ -427,21 +483,32 @@ func rateLimit(b *bag) (*model.RateLimit, []model.Diagnostic) {
 		n := nb.int("requests_per_period")
 		rl.RequestsPerPeriod = &n
 	}
+	if nb.known("score_per_period") {
+		n := nb.int("score_per_period")
+		rl.ScorePerPeriod = &n
+	}
+	rl.ScoreResponseHeaderName = nb.string("score_response_header_name")
 	if nb.known("mitigation_timeout") {
 		n := nb.int("mitigation_timeout")
 		rl.MitigationTimeout = &n
 	}
 	if expr := nb.expr("counting_expression"); expr != nil {
-		if v, ok := knownValue(expr); ok && v.Type() == cty.String {
-			s := v.AsString()
-			rl.CountingExpression = &s
+		text, refs := expressionText(src, expr)
+		rl.CountingExpression = &text
+		for _, r := range refs {
+			unresolved = append(unresolved, model.Unresolved{
+				Ref:     r,
+				Marker:  model.MarkerUnknown,
+				Message: "counting_expression reference was not reduced to a literal",
+			})
+			diags = append(diags, diag(model.SevWarning, expr.Range(), "counting_expression depends on unresolved reference "+r))
 		}
 	}
 	if nb.known("requests_to_origin") {
 		v := nb.bool("requests_to_origin")
 		rl.RequestsToOrigin = &v
 	}
-	return rl, nil
+	return rl, unresolved, diags
 }
 
 func nestedOne(b *bag, name string) (*bag, bool) {
@@ -566,7 +633,31 @@ func group(resources []resource, opt Options, files []string) (*model.Ruleset, [
 		})
 	}
 	for _, res := range resources {
-		add(res)
+		switch res.Kind {
+		case "custom":
+			rs.Spec.CustomRulesets = append(rs.Spec.CustomRulesets, model.CustomRuleset{
+				Ref:   res.Name,
+				Name:  res.Title,
+				Rules: res.Rules,
+			})
+			diags = append(diags, model.Diagnostic{
+				Severity: model.SevWarning,
+				File:     res.Pos.File,
+				Line:     res.Pos.Line,
+				Column:   res.Pos.Column,
+				Message:  res.Address + " is kind custom and was imported as spec.custom_rulesets ref " + res.Name + ". Execute rules use the API ruleset id, which this HCL does not contain, so the link was not guessed",
+			})
+		case "managed":
+			diags = append(diags, model.Diagnostic{
+				Severity: model.SevWarning,
+				File:     res.Pos.File,
+				Line:     res.Pos.Line,
+				Column:   res.Pos.Column,
+				Message:  res.Address + " is kind managed. That is not an entry point, and the managed-rule bodies were not invented",
+			})
+		default:
+			add(res)
+		}
 	}
 	sort.SliceStable(order, func(i, j int) bool {
 		a, aok := model.LookupPhase(order[i])

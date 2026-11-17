@@ -206,6 +206,19 @@ func (b *bag) objectList(name string) ([]*bag, bool) {
 	return out, true
 }
 
+func (b *bag) at(sev model.Severity, message string) model.Diagnostic {
+	if b == nil {
+		return model.Diagnostic{Severity: sev, Message: message}
+	}
+	return model.Diagnostic{
+		Severity: sev,
+		File:     b.origin.File,
+		Line:     b.origin.Line,
+		Column:   b.origin.Column,
+		Message:  message,
+	}
+}
+
 func (b *bag) warn(attr, message string) model.Diagnostic {
 	expr := b.expr(attr)
 	if expr == nil {
