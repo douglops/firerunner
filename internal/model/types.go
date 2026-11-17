@@ -113,7 +113,7 @@ type Rule struct {
 	Ref              string            `json:"ref" yaml:"ref" jsonschema:"required,minLength=1" jsonschema_description:"Stable author or import ref. Test expectations use this value."`
 	ID               string            `json:"id,omitempty" yaml:"id,omitempty" jsonschema_description:"Cloudflare rule id when one is known."`
 	Description      string            `json:"description,omitempty" yaml:"description,omitempty"`
-	Expression       string            `json:"expression" yaml:"expression" jsonschema:"required,minLength=1" jsonschema_description:"Cloudflare Rules language expression. M0 does not evaluate it."`
+	Expression       string            `json:"expression" yaml:"expression" jsonschema:"required,minLength=1" jsonschema_description:"Cloudflare Rules language. Parsed by the M1 subset; a field or function outside that subset evaluates as unknown."`
 	Action           string            `json:"action" yaml:"action" jsonschema:"required,enum=block,enum=challenge,enum=js_challenge,enum=managed_challenge,enum=log,enum=skip,enum=execute,enum=allow,enum=bypass"`
 	ActionParameters *ActionParameters `json:"action_parameters,omitempty" yaml:"action_parameters,omitempty"`
 	Enabled          *bool             `json:"enabled,omitempty" yaml:"enabled,omitempty" jsonschema_description:"Defaults to true when omitted."`

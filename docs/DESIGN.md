@@ -22,7 +22,7 @@ Terraform (HCL, M2) ───┘              ▲
 | Loader | `internal/load` | YAML, JSON Schema, source positions |
 | Model | `internal/model` | The types below, plus cross-field checks |
 | Schema | `schema/firerunner-v1.schema.json` | Generated from the Go types |
-| Engine | M1, not in the tree | Rules language subset, phase walk, rate-limit replay, managed stubs |
+| Engine | `internal/rules` (language). Phase walk still to land | Rules language subset. Phase walk, rate-limit replay, and managed stubs follow in the test runner |
 | Importer | M2 | `hashicorp/hcl/v2` only. No Terraform CLI, no Cloudflare API |
 | Analysis | M3 | Shadowing, overlap, over-broad skip. Each finding is proven or heuristic |
 | Reports | M4 | JUnit, SARIF, GitHub Action |
@@ -135,7 +135,7 @@ Unknown fields fail. Warnings print and still exit 0. Errors exit 1.
 | `ref` | yes | Stable id used by tests. Unique in the document |
 | `id` | no | Cloudflare rule id when one is known |
 | `description` | no | Human label |
-| `expression` | yes | Cloudflare Rules language. M0 does not parse it |
+| `expression` | yes | Cloudflare Rules language. `validate` parses it. A syntax error fails validation. A field or function outside the M1 subset evaluates as `unknown` |
 | `action` | yes | `block`, `challenge`, `js_challenge`, `managed_challenge`, `log`, `skip`, `execute`, plus legacy `allow` and `bypass` |
 | `enabled` | no | Omitted means enabled |
 | `action_parameters` | when the action needs it | Skip targets, execute target, overrides, block response |
@@ -558,7 +558,26 @@ Rate-limit replay:
 - A counting expression that reads the response increments only after that response, and does not mitigate the same step.
 - Missing `colo` uses one synthetic colo for the whole sequence and warns that the test says nothing about per-colo counters.
 
-The grammar for M1 is a documented subset of the [Rules language](https://developers.cloudflare.com/ruleset-engine/rules-language/expressions/): `eq` / `ne`, comparisons, `contains`, `in`, `matches` only if the owner wants regex in that PR, `and` / `or` / `not`, parentheses, `starts_with`, and the fields the request model can supply. [wirefilter](https://github.com/cloudflare/wirefilter) is the Rust and C implementation of the language. Linking it with cgo is an open question; the default proposal is a pure Go subset so the binary stays static. Unsupported syntax is `unknown`.
+The grammar is a pure-Go subset of the [Rules language](https://developers.cloudflare.com/ruleset-engine/rules-language/expressions/), in `internal/rules`. [wirefilter](https://github.com/cloudflare/wirefilter) is not linked. cgo would drop the static binary, so unsupported syntax evaluates as `unknown` instead.
+
+`validate` parses every rule expression and every counting expression. A syntax error names the rule and the line and column inside the expression. Keywords and English operators are lowercase, matching the operator docs.
+
+| Piece | What M1 accepts |
+| --- | --- |
+| Comparisons | `eq`/`==`, `ne`/`!=`, `lt`/`<`, `le`/`<=`, `gt`/`>`, `ge`/`>=`, on strings, integers, and bools. IP addresses support `eq` and `ne` only, which is what the operator table allows |
+| Strings | `contains`, `matches`/`~` (Go `regexp`, RE2), `wildcard` (ASCII case-insensitive), `strict wildcard` (case-sensitive). `*` is the only metacharacter. `**` is a parse error. `?` is literal. A literal `*` is `\*` after string unescaping |
+| Lists | `in { ... }` with spaces or commas. Strings, integers, inclusive integer ranges (`1..10`), IPs, inclusive IP ranges, and CIDRs. One element type per list. `$list` parses and evaluates as `unknown` because Firerunner has no list catalog |
+| Logic | `not`/`!`, then `and`/`&&`, then `xor`/`^^`, then `or`/`||`. `not a eq b` is `not (a eq b)`. `false and unknown` is false, and `true or unknown` is true |
+| Calls | `lower`, `upper` (ASCII only), `len` (bytes, or array length), `starts_with`, `ends_with`, `concat`, `to_string`, `substring`, `coalesce`, `any`, `all`, plus `[*]` on the same value. Any other call parses and evaluates as `unknown` |
+| Values | Quoted strings (`\"` and `\\` only) and raw strings (`r"..."`, `r#"..."#`). Integers. `true` and `false` |
+
+Fields the request model can supply, plus two derived ones: `http.request.method`, `http.request.uri`, `http.request.uri.path`, `http.request.uri.query`, `http.request.uri.args`, `http.request.full_uri`, `http.host`, `http.request.headers` (values are arrays; lookup is case-insensitive), `http.request.headers.names`, `http.request.headers.values`, `http.user_agent`, `http.request.body.raw`, `ip.src`, `ip.src.country`, `ip.src.asnum`, `cf.colo.id`, `cf.bot_management.score`, `cf.threat_score` (always 0), `http.response.code`, and `ssl` (from the URL scheme). Any other field is `unknown`.
+
+`http.user_agent` is the User-Agent header, or `""` when that header was not sent. A missing `http.request.headers` key is Cloudflare nil, not `unknown`. Nil comparisons for `eq`, `ne`, `lt`, `le`, `gt`, and `ge` follow the [values](https://developers.cloudflare.com/ruleset-engine/rules-language/values/) table, including `nil eq nil` being true. `contains`, `matches`, and `wildcard` are not in that table; a nil operand makes those operators `unknown`. TODO: confirm that with Cloudflare. `nil in {literals}` is false, because nil is not equal to a literal.
+
+A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, `body`, response code) is `unknown`, not a default. An expression that contains an `unresolved` ref, and a rule the engine marks tainted because it carries unresolved entries, evaluates as `unknown`.
+
+Integer and IP ranges are inclusive on both ends. TODO: the inline-list docs do not say inclusive. `substring` indexes outside the string yield nil. TODO: that case is not specified. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. TODO: the operator page says case-insensitive and does not say ASCII. `matches` uses Go's RE2 engine, not the Rust regex crate. TODO: patterns that differ between those engines.
 
 ## Analysis
 
@@ -612,7 +631,7 @@ Not implemented. There is no flag. M5 may add HTTP checks against a zone the ope
 
 ## Open questions
 
-1. Pure Go subset versus cgo to wirefilter. The default proposal is pure Go, with unsupported syntax as `unknown`, so the shipped binary stays static.
+1. Pure Go subset versus cgo to wirefilter. Resolved for M1: pure Go, in `internal/rules`. Unsupported syntax is `unknown`. The gaps that choice leaves are listed in the grammar section above.
 2. `phase: current` is in the WAF skip docs and was absent from the provider schema page. Confirm the provider version that can import and export it.
 3. Order of `http_response_cache_settings`, and whether `http_request_snippets` and `http_request_cloud_connector` are accepted by the provider version you pin.
 4. Tie break for equal `cloudflare_firewall_rule` priorities.

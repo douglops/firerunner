@@ -27,25 +27,33 @@ The rate-limit comparison, the account-level skip, and partial-stub results are 
 
 New package `internal/rules`. Pure Go parser and evaluator for the subset named in the design. A table test for `eq`, `ne`, `contains`, `in`, `and`, `or`, `not`, parentheses, and `starts_with`, over the request fields the model already stores. A field or function outside the subset returns `unknown` and does not return false. No cgo.
 
-Acceptance: the table tests pass, and an expression that mentions an `unresolved` ref evaluates to `unknown`.
+Acceptance:
+
+- [x] The table tests pass, and an expression that mentions an `unresolved` ref evaluates to `unknown`.
 
 ### M1b — Phase walk
 
 New package `internal/engine`. Walk phases, account entry point then zone entry point, then rules. Implement terminating actions, including legacy `allow`, plus `log` and skip (`ruleset: current`, `phase: current`, `phases`, `products` recorded only, `rulesets`, `rules`). An account skip stays on account rules unless `account_phases_propagate_to_zone` is true. An account exception does not skip zone managed rules.
 
-Acceptance: the shop cases that do not depend on the rate-limit counter or on a managed-rule match pass under `firerunner test`. A skip of `http_request_firewall_managed` keeps a partial stub from making the result inconclusive.
+Acceptance:
+
+- [ ] The shop cases that do not depend on the rate-limit counter or on a managed-rule match pass under `firerunner test`. A skip of `http_request_firewall_managed` keeps a partial stub from making the result inconclusive.
 
 ### M1c — Rate-limit replay
 
 Extend the engine with counters over `sequence` steps. Default to a fixed window. Trip when the count is greater than `requests_per_period`. Honor `rate_limit.window: sliding` on the suite or the case. Warn when the case result depends on that choice. Include `mitigation_timeout` of 0 and of a positive number. Missing `colo` warns and uses one synthetic colo.
 
-Acceptance: the shop login sequence passes (the 6th POST trips a threshold of 5). A second fixture shows that the 5th request does not trip, and a sliding-window fixture warns when its result would differ. A counting expression that reads `http.response.code` does not mitigate the same step.
+Acceptance:
+
+- [ ] The shop login sequence passes (the 6th POST trips a threshold of 5). A second fixture shows that the 5th request does not trip, and a sliding-window fixture warns when its result would differ. A counting expression that reads `http.response.code` does not mitigate the same step.
 
 ### M1d — Managed stubs and overrides
 
 Apply rule, category, and ruleset overrides with the documented precedence. `complete: false` yields status `inconclusive` when the request still executes that ruleset. That status is not a pass. `expression_status: unknown` never matches.
 
-Acceptance: unit tests for precedence, including two category overrides on one rule. A request to `/wp-login.php` in the shop ruleset is `inconclusive`, not `allow` and not a pass. `firerunner test` exits 1 when any case failed or was inconclusive, and 0 when every case passed.
+Acceptance:
+
+- [ ] Unit tests for precedence, including two category overrides on one rule. A request to `/wp-login.php` in the shop ruleset is `inconclusive`, not `allow` and not a pass. `firerunner test` exits 1 when any case failed or was inconclusive, and 0 when every case passed.
 
 ## M2 — Terraform import
 
