@@ -531,22 +531,24 @@ Evaluation order for one request:
 
 `unknown` is a third value. It does not match, and it does not prove a non-match. A test whose result depends on it is `inconclusive`, which is not a pass. `cf.threat_score` is always 0 in current Cloudflare docs ([field reference](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.threat_score/)); the engine should expose 0 and the analysis should not treat it as a risk signal.
 
-Terminating actions, from the actions reference, are `block`, `challenge`, `js_challenge`, `managed_challenge`, and legacy `allow`. They stop later phases. `log` records a match and continues. `skip` records a match and continues, with the selected work removed:
+Terminating actions, from the actions reference, are `block`, `challenge`, `js_challenge`, `managed_challenge`, and legacy `allow`. They stop later phases. `log` records a match and continues, including a rate limiting rule whose action is `log`. `skip` records a match and continues, with the selected work removed:
 
 | Target | What is removed |
 | --- | --- |
-| `ruleset: current` | The rest of this entry point |
+| `ruleset: current` | The rest of the ruleset now running. In an entry point that is the entry point. Inside an executed custom ruleset it is that custom ruleset, not the entry point that called `execute` |
 | `phase: current` | The rest of this phase, including later `execute` rules |
 | `phases` | Those phases, for this request |
 | `rulesets` | Those `execute` targets |
 | `rules` | Those rule ids inside the named ruleset |
 | `products` | Recorded only. Zone Lockdown, UA Block, Browser Integrity Check, Hotlink Protection, Security Level, legacy rate limiting, and legacy WAF are not simulated. A test that needs them to block is inconclusive |
 
-Account scope, as decided: an account-level skip affects only account-level rules. An account exception does not skip zone managed rules ([WAF exceptions](https://developers.cloudflare.com/waf/managed-rules/waf-exceptions/), and the account sentence in the [actions reference](https://developers.cloudflare.com/ruleset-engine/rules-language/actions/)). The [skip options](https://developers.cloudflare.com/waf/custom-rules/skip/options/) page says something narrower and different: an account rule that uses the `phases` parameter skips those phases at the account and at the zone. That propagation is off unless `spec.skip.account_phases_propagate_to_zone` is true. TODO: confirm that flag against a live zone before treating `true` as production behavior.
+Account scope, as decided: an account-level skip affects only account-level rules. An account exception does not skip zone managed rules ([WAF exceptions](https://developers.cloudflare.com/waf/managed-rules/waf-exceptions/), and the account sentence in the [actions reference](https://developers.cloudflare.com/ruleset-engine/rules-language/actions/)). The [skip options](https://developers.cloudflare.com/waf/custom-rules/skip/options/) page says something narrower and different: an account rule that uses the `phases` parameter skips those phases at the account and at the zone. That propagation is off unless `spec.skip.account_phases_propagate_to_zone` is true. When an account `phases` skip matches and the flag is false, `firerunner test` warns and names the conflict. The flag stays false until a live check confirms the skip-options page.
 
 Legacy firewall `allow` is its own terminating action. It is not rewritten as `skip`. Custom rules still have no Allow action; a test outcome of `allow` means no terminating action fired.
 
-`execute` runs the target with overrides applied at the position of the execute rule. A partial managed catalog makes the case `inconclusive` if the request was not skipped away from that ruleset. That status is not a pass. A skipped ruleset does not become inconclusive because of the rules that were skipped; other rules in a partial catalog still can.
+`execute` runs the target with overrides applied at the position of the execute rule. A `rules` or `rulesets` skip applies to a custom ruleset the same way it applies to a managed ruleset: by ruleset id and rule id. A partial managed catalog makes the case `inconclusive` if the request was not skipped away from that ruleset. That status is not a pass. A skipped ruleset does not become inconclusive because of the rules that were skipped; other rules in a partial catalog still can.
+
+A rule expression that evaluates to something other than a boolean is `unknown`. An array left behind by `[*]` without `any` or `all`, a bare string, and nil are all in that set. Only boolean true matches, and a non-boolean does not prove a non-match.
 
 Rate-limit replay:
 
@@ -573,11 +575,11 @@ The grammar is a pure-Go subset of the [Rules language](https://developers.cloud
 
 Fields the request model can supply, plus two derived ones: `http.request.method`, `http.request.uri`, `http.request.uri.path`, `http.request.uri.query`, `http.request.uri.args`, `http.request.full_uri`, `http.host`, `http.request.headers` (values are arrays; lookup is case-insensitive), `http.request.headers.names`, `http.request.headers.values`, `http.user_agent`, `http.request.body.raw`, `ip.src`, `ip.src.country`, `ip.src.asnum`, `cf.colo.id`, `cf.bot_management.score`, `cf.threat_score` (always 0), `http.response.code`, and `ssl` (from the URL scheme). Any other field is `unknown`.
 
-`http.user_agent` is the User-Agent header, or `""` when that header was not sent. A missing `http.request.headers` key is Cloudflare nil, not `unknown`. Nil comparisons for `eq`, `ne`, `lt`, `le`, `gt`, and `ge` follow the [values](https://developers.cloudflare.com/ruleset-engine/rules-language/values/) table, including `nil eq nil` being true. `contains`, `matches`, and `wildcard` are not in that table; a nil operand makes those operators `unknown`. TODO: confirm that with Cloudflare. `nil in {literals}` is false, because nil is not equal to a literal.
+`http.user_agent` is the User-Agent header, or `""` when that header was not sent. A missing `http.request.headers` key is Cloudflare nil, not `unknown`. Nil comparisons for `eq`, `ne`, `lt`, `le`, `gt`, and `ge` follow the [values](https://developers.cloudflare.com/ruleset-engine/rules-language/values/) table, including `nil eq nil` being true. `contains`, `matches`, and `wildcard` are not in that table. A nil operand makes those operators `unknown`, and `firerunner test` warns. That choice keeps a test that depends on the operator inconclusive instead of treating nil as a failed string match. `nil in {literals}` is false, because nil is not equal to a literal. `not` applied to nil is not in the table either; the evaluator returns nil and warns, and a rule whose expression is not a boolean is inconclusive.
 
 A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, `body`, response code) is `unknown`, not a default. An expression that contains an `unresolved` ref, and a rule the engine marks tainted because it carries unresolved entries, evaluates as `unknown`.
 
-Integer and IP ranges are inclusive on both ends. TODO: the inline-list docs do not say inclusive. `substring` indexes outside the string yield nil. TODO: that case is not specified. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. TODO: the operator page says case-insensitive and does not say ASCII. `matches` uses Go's RE2 engine, not the Rust regex crate. TODO: patterns that differ between those engines.
+Integer and IP ranges are inclusive on both ends. The inline-list docs do not say inclusive. When a value matches because it is an endpoint, `firerunner test` warns. `substring` indexes outside the string yield nil, not `""`, and the test warns. The function docs show negative indexes and do not say what an out-of-range index returns; nil keeps `substring(field, 100) eq ""` false. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. The operator page says case-insensitive and does not say ASCII. A pattern or value with a non-ASCII letter warns. `matches` uses Go's RE2 engine, not the Rust regex crate. Every evaluation warns that patterns which differ between those engines are not detected.
 
 ### What the runner decides
 

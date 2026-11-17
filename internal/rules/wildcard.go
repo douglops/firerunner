@@ -25,22 +25,43 @@ func matchWildcard(pattern, value string, fold bool) (bool, error) {
 		}
 		value = asciiLower(value)
 	}
+	return matchSegments(segs, value), nil
+}
+
+// matchSegments matches literals separated by `*`. The first segment is a
+// prefix (it is empty when the pattern starts with `*`). The last segment is
+// a suffix (it is empty when the pattern ends with `*`). Middle segments are
+// found in order. The final literal is anchored before the search, so an
+// earlier `*` cannot consume the characters the suffix needs.
+func matchSegments(segs []string, value string) bool {
+	if len(segs) == 0 {
+		return value == ""
+	}
 	if len(segs) == 1 {
-		return segs[0] == value, nil
+		return segs[0] == value
 	}
 	if !strings.HasPrefix(value, segs[0]) {
-		return false, nil
+		return false
 	}
 	value = value[len(segs[0]):]
-	last := segs[len(segs)-1]
-	for _, mid := range segs[1 : len(segs)-1] {
-		i := strings.Index(value, mid)
-		if i < 0 {
-			return false, nil
-		}
-		value = value[i+len(mid):]
+	rest := segs[1:]
+	last := rest[len(rest)-1]
+	rest = rest[:len(rest)-1]
+	if len(last) > len(value) || !strings.HasSuffix(value, last) {
+		return false
 	}
-	return strings.HasSuffix(value, last), nil
+	value = value[:len(value)-len(last)]
+	for _, seg := range rest {
+		if seg == "" {
+			continue
+		}
+		i := strings.Index(value, seg)
+		if i < 0 {
+			return false
+		}
+		value = value[i+len(seg):]
+	}
+	return true
 }
 
 func splitWildcard(pattern string) ([]string, error) {

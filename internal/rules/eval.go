@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Eval evaluates a parsed expression. It does not panic on a well-formed tree.
@@ -19,11 +20,26 @@ func (p *Program) Eval(env Env) Value {
 			return unknownVal()
 		}
 	}
-	e := &ev{req: env.Request}
+	e := &ev{req: env.Request, notes: env.Notes}
 	return e.eval(p.Root)
 }
 
-type ev struct{ req Request }
+type ev struct {
+	req   Request
+	notes *[]string
+}
+
+func (e *ev) addNote(msg string) {
+	if e == nil || e.notes == nil || msg == "" {
+		return
+	}
+	for _, have := range *e.notes {
+		if have == msg {
+			return
+		}
+	}
+	*e.notes = append(*e.notes, msg)
+}
 
 func (e *ev) eval(n Node) Value {
 	if n == nil {
@@ -123,14 +139,14 @@ func (e *ev) unary(n *Unary) Value {
 	if v.Kind == KindArray {
 		out := make([]Value, len(v.Elems))
 		for i, el := range v.Elems {
-			out[i] = notOne(el)
+			out[i] = e.notOne(el)
 		}
 		return Value{Kind: KindArray, Elems: out}
 	}
-	return notOne(v)
+	return e.notOne(v)
 }
 
-func notOne(v Value) Value {
+func (e *ev) notOne(v Value) Value {
 	switch v.Kind {
 	case KindBool:
 		return boolVal(!v.Bool)
@@ -138,7 +154,7 @@ func notOne(v Value) Value {
 		return unknownVal()
 	case KindNil:
 		// `not` applied directly to nil is not in the values table.
-		// Nil does not match. TODO: confirm with Cloudflare.
+		e.addNote("not applied to nil is not in the values table; this evaluation returned nil")
 		return nilVal()
 	default:
 		return unknownVal()
@@ -153,10 +169,10 @@ func (e *ev) binary(n *Binary) Value {
 	right := e.eval(n.Right)
 	if left.unpacked || right.unpacked {
 		return broadcast(left, right, func(l, r Value) Value {
-			return applyOp(n.Op, l, r)
+			return e.applyOp(n.Op, l, r)
 		})
 	}
-	return applyOp(n.Op, left, right)
+	return e.applyOp(n.Op, left, right)
 }
 
 func broadcast(l, r Value, fn func(Value, Value) Value) Value {
@@ -191,7 +207,7 @@ func clearUnpack(v Value) Value {
 	return v
 }
 
-func applyOp(op string, l, r Value) Value {
+func (e *ev) applyOp(op string, l, r Value) Value {
 	switch op {
 	case "and":
 		return logicAnd(l, r)
@@ -200,13 +216,13 @@ func applyOp(op string, l, r Value) Value {
 	case "xor":
 		return logicXor(l, r)
 	case "contains":
-		return contains(l, r)
+		return e.contains(l, r)
 	case "matches":
-		return matches(l, r)
+		return e.matches(l, r)
 	case "wildcard":
-		return wildcard(l, r, true)
+		return e.wildcard(l, r, true)
 	case "strictwildcard":
-		return wildcard(l, r, false)
+		return e.wildcard(l, r, false)
 	default:
 		return compare(op, l, r)
 	}
@@ -260,13 +276,13 @@ func logicXor(l, r Value) Value {
 func isTrue(v Value) bool  { return v.Kind == KindBool && v.Bool }
 func isFalse(v Value) bool { return v.Kind == KindBool && !v.Bool }
 
-func contains(hay, needle Value) Value {
+func (e *ev) contains(hay, needle Value) Value {
 	if hay.Kind == KindUnknown || needle.Kind == KindUnknown {
 		return unknownVal()
 	}
 	if hay.Kind == KindNil || needle.Kind == KindNil {
 		// contains is not in the missing-value comparison table.
-		// TODO: confirm. Unknown keeps a test that depends on it inconclusive.
+		e.addNote("contains, matches, and wildcard are not in the missing-value table; a nil operand evaluates as unknown")
 		return unknownVal()
 	}
 	if hay.Kind != KindString || needle.Kind != KindString {
@@ -275,16 +291,21 @@ func contains(hay, needle Value) Value {
 	return boolVal(strings.Contains(hay.Str, needle.Str))
 }
 
-func matches(hay, pattern Value) Value {
+func (e *ev) matches(hay, pattern Value) Value {
 	if hay.Kind == KindUnknown || pattern.Kind == KindUnknown {
 		return unknownVal()
 	}
 	if hay.Kind == KindNil || pattern.Kind == KindNil {
+		e.addNote("contains, matches, and wildcard are not in the missing-value table; a nil operand evaluates as unknown")
 		return unknownVal()
 	}
 	if hay.Kind != KindString || pattern.Kind != KindString {
 		return unknownVal()
 	}
+	// Go's regexp is RE2. Cloudflare documents matches as a regular expression
+	// and the implementation is the Rust regex crate. The two differ on some
+	// patterns; this note says so whenever the operator actually runs.
+	e.addNote("matches uses Go RE2, not the Rust regex engine; patterns that differ between those engines are not detected")
 	re, err := regexp.Compile(pattern.Str)
 	if err != nil {
 		return unknownVal()
@@ -292,15 +313,19 @@ func matches(hay, pattern Value) Value {
 	return boolVal(re.MatchString(hay.Str))
 }
 
-func wildcard(hay, pattern Value, fold bool) Value {
+func (e *ev) wildcard(hay, pattern Value, fold bool) Value {
 	if hay.Kind == KindUnknown || pattern.Kind == KindUnknown {
 		return unknownVal()
 	}
 	if hay.Kind == KindNil || pattern.Kind == KindNil {
+		e.addNote("contains, matches, and wildcard are not in the missing-value table; a nil operand evaluates as unknown")
 		return unknownVal()
 	}
 	if hay.Kind != KindString || pattern.Kind != KindString {
 		return unknownVal()
+	}
+	if fold && (hasNonASCIILetter(hay.Str) || hasNonASCIILetter(pattern.Str)) {
+		e.addNote("wildcard case-folding is ASCII-only; the operator docs say case-insensitive and do not say ASCII")
 	}
 	ok, err := matchWildcard(pattern.Str, hay.Str, fold)
 	if err != nil {
@@ -407,7 +432,7 @@ func (e *ev) inOne(lv Value, right Node) Value {
 			// A missing value is not equal to any literal, so it is not in the list.
 			return boolVal(false)
 		}
-		return inList(lv, r)
+		return e.inList(lv, r)
 	case *ListRef:
 		return unknownVal()
 	case *Literal:
@@ -442,7 +467,7 @@ func (e *ev) inOne(lv Value, right Node) Value {
 	return compare("eq", lv, rv)
 }
 
-func inList(v Value, list *ListExpr) Value {
+func (e *ev) inList(v Value, list *ListExpr) Value {
 	if len(list.Elems) == 0 {
 		return boolVal(false)
 	}
@@ -464,6 +489,9 @@ func inList(v Value, list *ListExpr) Value {
 		for _, el := range list.Elems {
 			if el.Range {
 				if v.Int >= el.Int && v.Int <= el.IntEnd {
+					if v.Int == el.Int || v.Int == el.IntEnd {
+						e.addNote("inline integer and IP ranges are inclusive; this value is an endpoint and the list docs do not say")
+					}
 					return boolVal(true)
 				}
 				continue
@@ -485,6 +513,9 @@ func inList(v Value, list *ListExpr) Value {
 				}
 			case el.IPRange:
 				if ipInRange(v.IP, el.IP, el.IPEnd) {
+					if v.IP.Equal(el.IP) || v.IP.Equal(el.IPEnd) {
+						e.addNote("inline integer and IP ranges are inclusive; this value is an endpoint and the list docs do not say")
+					}
 					return boolVal(true)
 				}
 			default:
@@ -565,7 +596,7 @@ func (e *ev) callScalar(name string, args []Value) Value {
 	case "ends_with":
 		return hasAffix(args, false)
 	case "substring":
-		return substring(args)
+		return e.substring(args)
 	default:
 		return unknownVal()
 	}
@@ -639,7 +670,7 @@ func hasAffix(args []Value, prefix bool) Value {
 	return boolVal(strings.HasSuffix(src.Str, sub.Str))
 }
 
-func substring(args []Value) Value {
+func (e *ev) substring(args []Value) Value {
 	if len(args) < 2 || len(args) > 3 {
 		return unknownVal()
 	}
@@ -674,9 +705,11 @@ func substring(args []Value) Value {
 	if end < 0 {
 		end = n + end
 	}
-	// Indexes outside the string are not specified. Nil avoids inventing "".
-	// TODO: confirm out-of-range substring with Cloudflare.
+	// The function docs show negative indexes and do not say what happens when
+	// the range falls outside the string. Nil is not the empty string: an
+	// out-of-range substring compared with "" is false.
 	if start < 0 || end > n || start > end {
+		e.addNote("substring indexes outside the string are not specified; this evaluation returned nil")
 		return nilVal()
 	}
 	return strVal(src.Str[start:end])
@@ -787,4 +820,13 @@ func (e *ev) coalesce(args []Node) Value {
 		return nilVal()
 	}
 	return first
+}
+
+func hasNonASCIILetter(s string) bool {
+	for _, r := range s {
+		if r > unicode.MaxASCII && unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
 }

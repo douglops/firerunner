@@ -109,6 +109,9 @@ func TestAccountSkipStaysAtTheAccount(t *testing.T) {
 	if cs.Steps[1].Rule != "zone-limit" || cs.Steps[1].Action != "block" {
 		t.Fatalf("step2 %+v", cs.Steps[1])
 	}
+	if !strings.Contains(strings.Join(cs.Warnings, " "), "account phases skip stayed at the account") {
+		t.Fatalf("warnings %v", cs.Warnings)
+	}
 }
 
 func TestAccountPhaseSkipPropagatesWhenAsked(t *testing.T) {
@@ -518,6 +521,192 @@ spec:
 	}
 	if len(cs.Warnings) != 1 || !strings.Contains(cs.Warnings[0], "reaching the origin") {
 		t.Fatalf("warnings %v", cs.Warnings)
+	}
+}
+
+func TestRateLimitLogDoesNotStopLaterPhases(t *testing.T) {
+	rep := evalDocs(t, `
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: rl-log
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_ratelimit
+      entrypoints:
+        - ref: zone-rl
+          scope: zone
+          kind: zone
+          rules:
+            - ref: count-log
+              expression: "true"
+              action: log
+              ratelimit:
+                characteristics: [cf.colo.id, ip.src]
+                period: 60
+                requests_per_period: 1
+                mitigation_timeout: 0
+    - name: http_request_sbfm
+      entrypoints:
+        - ref: zone-sbfm
+          scope: zone
+          kind: zone
+          rules:
+            - ref: later-block
+              expression: "true"
+              action: block
+---
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: rl-log-tests
+spec:
+  ruleset: rl-log
+  cases:
+    - name: second request still reaches the later block
+      sequence:
+        - at: "2026-11-17T00:00:00Z"
+          request: &req
+            method: GET
+            url: https://shop.example.com/
+            ip: 203.0.113.10
+            colo: test-colo
+          expect:
+            action: block
+            rule: later-block
+        - at: "2026-11-17T00:00:10Z"
+          request: *req
+          expect:
+            action: block
+            rule: later-block
+            matched:
+              - count-log
+              - later-block
+`)
+	cs := findCase(t, rep, "second request still reaches the later block")
+	if cs.Status != StatusPass {
+		t.Fatalf("%s\n%s", cs.Status, Format(rep))
+	}
+}
+
+func TestCustomRulesetSkipStaysInsideThatRuleset(t *testing.T) {
+	rep := evalDocs(t, `
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: custom-skip
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: skip-inner
+              expression: "true"
+              action: skip
+              action_parameters:
+                rules:
+                  custom1:
+                    - inner-id
+            - ref: run-extra
+              expression: "true"
+              action: execute
+              action_parameters:
+                id: custom1
+            - ref: after
+              expression: "true"
+              action: log
+  custom_rulesets:
+    - ref: extra
+      id: custom1
+      rules:
+        - ref: skip-rest
+          expression: "true"
+          action: skip
+          action_parameters:
+            ruleset: current
+        - ref: inner
+          id: inner-id
+          expression: "true"
+          action: block
+        - ref: also-inner
+          expression: "true"
+          action: block
+---
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: custom-skip-tests
+spec:
+  ruleset: custom-skip
+  cases:
+    - name: parent continues and the inner block does not run
+      request:
+        method: GET
+        url: https://shop.example.com/
+      expect:
+        action: log
+        rule: after
+        matched:
+          - skip-inner
+          - run-extra
+          - skip-rest
+          - after
+`)
+	cs := findCase(t, rep, "parent continues and the inner block does not run")
+	if cs.Status != StatusPass {
+		t.Fatalf("%s\n%s", cs.Status, Format(rep))
+	}
+}
+
+func TestNonBooleanExpressionIsInconclusive(t *testing.T) {
+	rep := evalDocs(t, `
+apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: nonbool
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone-custom
+          scope: zone
+          kind: zone
+          rules:
+            - ref: mapped
+              expression: 'http.request.headers["accept"][*] eq "application/json"'
+              action: block
+---
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: nonbool-tests
+spec:
+  ruleset: nonbool
+  cases:
+    - name: an array is not a miss
+      request:
+        method: GET
+        url: https://shop.example.com/
+        headers:
+          accept: application/json
+      expect:
+        action: allow
+`)
+	cs := findCase(t, rep, "an array is not a miss")
+	if cs.Status != StatusInconclusive {
+		t.Fatalf("%s\n%s", cs.Status, Format(rep))
+	}
+	if !strings.Contains(strings.Join(cs.Steps[0].Reasons, " "), "not a boolean") {
+		t.Fatalf("reasons %v", cs.Steps[0].Reasons)
 	}
 }
 
