@@ -17,7 +17,12 @@ func newLintCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lint <file-or-directory>...",
 		Short: "Report shadowed rules, overlaps, and over-broad skips",
-		Args:  cobra.MinimumNArgs(1),
+		Long: `Report unreachable, shadowed, overlapping, and over-broad rules.
+
+Each finding is proven or heuristic. The SARIF rule id is "<label>/<id>". Exit 1 when there is at least one finding. Exit 0 prints "no findings".`,
+		Example: `  firerunner lint examples
+  firerunner lint examples --sarif firerunner.sarif`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLint(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, sarifPath)
 		},

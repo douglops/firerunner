@@ -35,7 +35,7 @@ func run(cmd *cobra.Command, stdout, stderr io.Writer) int {
 		}
 		return exit.Code
 	}
-	fmt.Fprintln(stderr, err.Error())
+	fmt.Fprintf(stderr, "firerunner: %s\n", err.Error())
 	return 2
 }
 
@@ -52,16 +52,52 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("exit %d", e.Code)
 }
 
+// Version is the release version. GoReleaser overrides it; local builds stay "dev".
+var Version = "dev"
+
 // NewRoot builds the cobra command tree.
 func NewRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "firerunner",
 		Short: "Offline tests for stacked Cloudflare WAF configuration",
-		Long: "Firerunner validates and, in later milestones, evaluates stacked " +
-			"Cloudflare WAF rules without calling the Cloudflare API.",
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Long: `Firerunner evaluates stacked Cloudflare WAF configuration offline.
+
+It reads firerunner/v1 YAML and Terraform HCL, walks Cloudflare's phase order, and tells you what a request would do. It does not call the Cloudflare API, read a dotenv file, or take a token.
+
+  firerunner validate examples
+  firerunner test examples
+  firerunner lint examples
+  firerunner import --zone shop.example.com rules.tf
+  firerunner init .
+
+Exit codes: 0 success, 1 a failed or inconclusive test, a lint finding, or a schema error, 2 usage.`,
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		Version:           Version,
+		DisableAutoGenTag: true,
 	}
-	root.AddCommand(newValidateCmd(), newTestCmd(), newImportCmd(), newLintCmd())
+	root.SetVersionTemplate("firerunner {{.Version}}\n")
+	root.PersistentFlags().Bool("no-color", false, "do not colorize output (NO_COLOR is also honored)")
+	root.AddCommand(newValidateCmd(), newTestCmd(), newImportCmd(), newLintCmd(), newInitCmd(), newVersionCmd())
 	return root
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the firerunner version",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			fmt.Fprintf(cmd.OutOrStdout(), "firerunner %s\n", Version)
+			return nil
+		},
+	}
+}
+
+func noColor(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	v, err := cmd.Flags().GetBool("no-color")
+	return err == nil && v
 }

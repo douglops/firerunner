@@ -170,6 +170,40 @@ spec:
 	}
 }
 
+func TestVersionInitAndColor(t *testing.T) {
+	code, stdout, stderr := exec(t, "version")
+	if code != 0 || stdout != "firerunner dev\n" {
+		t.Fatalf("version %d %q %s", code, stdout, stderr)
+	}
+	dir := t.TempDir()
+	code, stdout, stderr = exec(t, "init", dir)
+	if code != 0 {
+		t.Fatalf("init %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = exec(t, "test", dir)
+	if code != 0 || !strings.Contains(stdout, "2 passed, 0 failed, 0 inconclusive") {
+		t.Fatalf("starter test %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, _, stderr = exec(t, "init", dir)
+	if code != 2 || !strings.Contains(stderr, "already exists") {
+		t.Fatalf("second init %d\n%s", code, stderr)
+	}
+	if colorizeReport("PASS  ok\n", false) != "PASS  ok\n" {
+		t.Fatal("plain")
+	}
+	painted := colorizeReport("PASS  ok\nFAIL  no\n", true)
+	if !strings.Contains(painted, colorGreen+"PASS") || !strings.Contains(painted, colorRed+"FAIL") {
+		t.Fatal(painted)
+	}
+	if useColor(&bytes.Buffer{}, false) {
+		t.Fatal("buffer is not a terminal")
+	}
+	t.Setenv("NO_COLOR", "1")
+	if useColor(os.Stdout, false) {
+		t.Fatal("NO_COLOR")
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	dir := t.TempDir()
 	code, _, stderr := exec(t, "import", dir)
@@ -198,9 +232,13 @@ func TestImportCommand(t *testing.T) {
 	if code != 2 || !strings.Contains(stderr, "firerunner import:") {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
-	code, stdout, _ = exec(t, "--help")
-	if code != 0 || !strings.Contains(stdout, "firerunner") {
-		t.Fatalf("help %d\n%s", code, stdout)
+	code, stdout, stderr = exec(t, "--help")
+	if code != 0 || !strings.Contains(stdout, "firerunner init") || !strings.Contains(stdout, "does not call the Cloudflare API") {
+		t.Fatalf("help %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, _, stderr = exec(t, "test")
+	if code != 2 || !strings.Contains(stderr, "firerunner:") {
+		t.Fatalf("usage %d\n%s", code, stderr)
 	}
 }
 

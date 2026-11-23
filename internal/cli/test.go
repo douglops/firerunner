@@ -19,16 +19,21 @@ func newTestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "test <file-or-directory>...",
 		Short: "Evaluate test suites against their rulesets",
-		Args:  cobra.MinimumNArgs(1),
+		Long: `Evaluate each case through the phase pipeline.
+
+Exit 0 when every case passed. Exit 1 when a case failed or was inconclusive. Exit 2 on a usage error. Warnings, including a rate-limit result that would change under the other window or a >= threshold, go to stderr and do not by themselves fail the run.`,
+		Example: `  firerunner test examples
+  firerunner test examples --junit junit.xml`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTest(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, junitPath)
+			return runTest(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, junitPath, noColor(cmd))
 		},
 	}
 	cmd.Flags().StringVar(&junitPath, "junit", "", "write JUnit XML to this path")
 	return cmd
 }
 
-func runTest(stdout, stderr io.Writer, paths []string, junitPath string) error {
+func runTest(stdout, stderr io.Writer, paths []string, junitPath string, disableColor bool) error {
 	yamlPaths, tfPaths, err := splitConfigPaths(paths)
 	if err != nil {
 		return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
@@ -67,9 +72,9 @@ func runTest(stdout, stderr io.Writer, paths []string, junitPath string) error {
 			return &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
 		}
 	}
-	fmt.Fprint(stdout, engine.Format(report))
+	fmt.Fprint(stdout, colorizeReport(engine.Format(report), useColor(stdout, disableColor)))
 	for _, warning := range engine.Warnings(report) {
-		fmt.Fprintln(stderr, "warning: "+warning)
+		fmt.Fprintln(stderr, paintWarning("warning: "+warning, useColor(stderr, disableColor)))
 	}
 	if report.Failed > 0 || report.Inconclusive > 0 {
 		return &ExitError{Code: 1}
