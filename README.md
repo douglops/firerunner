@@ -140,7 +140,7 @@ A wrong expectation exits 1 and prints the trace: which rules matched, which wer
 
 ## CI
 
-`.github/workflows/ci.yml` runs `go vet`, `go test`, and golangci-lint.
+`.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set.
 
 The composite action in `action.yml` has no live-mode input. It builds the binary from the checkout. Release binaries are described by `.goreleaser.yaml` and are not published from this repository.
 

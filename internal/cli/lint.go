@@ -37,7 +37,7 @@ func runLint(stdout, stderr io.Writer, paths []string, sarifPath string) error {
 		return &ExitError{Code: 2, Message: "firerunner lint: " + err.Error()}
 	}
 	for _, diag := range diags {
-		fmt.Fprintln(stderr, diag.String())
+		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
 	if model.HasErrors(diags) {
 		return &ExitError{Code: 1}
@@ -49,10 +49,10 @@ func runLint(stdout, stderr io.Writer, paths []string, sarifPath string) error {
 		}
 	}
 	for _, f := range findings {
-		fmt.Fprintln(stdout, f.String())
+		_, _ = fmt.Fprintln(stdout, f.String())
 	}
 	if len(findings) == 0 {
-		fmt.Fprintln(stdout, "no findings")
+		_, _ = fmt.Fprintln(stdout, "no findings")
 		return nil
 	}
 	return &ExitError{Code: 1}
@@ -67,7 +67,7 @@ func loadRulesets(paths []string) ([]*model.Ruleset, []model.Diagnostic, error) 
 	var diags []model.Diagnostic
 	if len(yamlPaths) > 0 {
 		result, err := load.ValidatePaths(yamlPaths)
-		if err != nil && !(strings.Contains(err.Error(), "no YAML") && len(tfPaths) > 0) {
+		if err != nil && (!strings.Contains(err.Error(), "no YAML") || len(tfPaths) == 0) {
 			return nil, nil, err
 		}
 		if err == nil {

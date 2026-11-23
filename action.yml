@@ -19,9 +19,9 @@ runs:
   using: composite
   steps:
     - name: Set up Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
       with:
-        go-version: "1.22.12"
+        go-version: "1.26.11"
     - name: Run firerunner
       shell: bash
       run: |
@@ -37,15 +37,15 @@ runs:
         "${RUNNER_TEMP}/firerunner" "${{ inputs.command }}" "${args[@]}" ${{ inputs.paths }}
     - name: Upload JUnit
       if: ${{ inputs.command == 'test' && inputs.junit != '' }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: firerunner-junit
+        name: firerunner-junit-${{ github.job }}
         path: ${{ inputs.junit }}
         if-no-files-found: error
     - name: Upload SARIF
       if: ${{ inputs.command == 'lint' && inputs.sarif != '' }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: firerunner-sarif
+        name: firerunner-sarif-${{ github.job }}
         path: ${{ inputs.sarif }}
         if-no-files-found: error

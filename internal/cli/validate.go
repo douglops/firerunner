@@ -32,12 +32,12 @@ func validate(stdout, stderr io.Writer, paths []string) error {
 		return &ExitError{Code: 2, Message: "firerunner validate: " + err.Error()}
 	}
 	for _, diag := range result.Diags {
-		fmt.Fprintln(stderr, diag.String())
+		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
 	if model.HasErrors(result.Diags) {
 		return &ExitError{Code: 1}
 	}
-	fmt.Fprintf(stdout, "validated %d %s in %d %s\n",
+	_, _ = fmt.Fprintf(stdout, "validated %d %s in %d %s\n",
 		result.Documents, plural(result.Documents, "document", "documents"),
 		result.Files, plural(result.Files, "file", "files"))
 	return nil

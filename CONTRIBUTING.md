@@ -4,7 +4,7 @@ Firerunner is offline. A change must not call the Cloudflare API, read a dotenv 
 
 ## Setup
 
-Go 1.22 or newer.
+Go 1.26.11 or newer. CI uses that version because earlier toolchains still carry the standard-library fixes `govulncheck` reports.
 
 ```sh
 make test

@@ -52,7 +52,7 @@ func runInit(stdout io.Writer, dir string, force bool) error {
 	if err := os.WriteFile(tests, []byte(starterTests), 0o644); err != nil {
 		return &ExitError{Code: 2, Message: "firerunner init: " + err.Error()}
 	}
-	fmt.Fprintf(stdout, "wrote %s\nwrote %s\n", ruleset, tests)
+	_, _ = fmt.Fprintf(stdout, "wrote %s\nwrote %s\n", ruleset, tests)
 	return nil
 }
 

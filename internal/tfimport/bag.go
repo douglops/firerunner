@@ -147,7 +147,7 @@ func (b *bag) strings(name string) ([]string, bool) {
 		return nil, false
 	}
 	v, ok := knownValue(expr)
-	if !ok || !(v.Type().IsTupleType() || v.Type().IsListType()) {
+	if !ok || (!v.Type().IsTupleType() && !v.Type().IsListType()) {
 		return nil, false
 	}
 	var out []string
@@ -166,7 +166,7 @@ func (b *bag) stringMap(name string) (map[string][]string, bool) {
 		return nil, false
 	}
 	v, ok := knownValue(expr)
-	if !ok || !(v.Type().IsObjectType() || v.Type().IsMapType()) {
+	if !ok || (!v.Type().IsObjectType() && !v.Type().IsMapType()) {
 		return nil, false
 	}
 	out := map[string][]string{}
