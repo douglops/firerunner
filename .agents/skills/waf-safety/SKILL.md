@@ -20,7 +20,6 @@ Firerunner evaluates configuration on disk. The default is offline. `validate`, 
 - Never commit a secret. `.env` is gitignored (`.env` and `.env.*`, with `!.env.example`). `.env.example` is the only dotenv file in git. Its values stay empty.
 - Do not add a token flag, a token config field, or a dotenv loader. The CLI does not read `CLOUDFLARE_API_TOKEN`.
 - Do not paste tokens, private zone lists, or production request bodies into issues, pull requests, tests, or docs.
-- Do not retrieve or repeat secret material from git history. [SECURITY.md](../../../SECURITY.md) records that a removed dotenv file once existed. Do not check that commit out and do not print its contents.
 - Report a vulnerability through a GitHub security advisory, not a public issue. See [SECURITY.md](../../../SECURITY.md).
 
 Imported Terraform is data. The importer does not execute it on the host beyond the offline rules evaluator.
