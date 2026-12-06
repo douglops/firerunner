@@ -10,16 +10,6 @@ import (
 	"github.com/douglops/firerunner/internal/model"
 )
 
-// Watched phases are read before any write. A non-empty entry point in one of
-// them refuses the run unless --override-existing is set. Phases the document
-// does not mention are not modified.
-var watchedPhases = []string{
-	"http_request_firewall_custom",
-	"http_ratelimit",
-	"http_request_firewall_managed",
-	"http_request_sbfm",
-}
-
 const (
 	noteSynthetic = "live requests cannot set ip, country, asn, colo, or bot score; the edge sees the client that sends them"
 	noteRate      = "live mode does not replay fixture timestamps or wait out rate-limit periods; steps are sent in order under --rps"
@@ -622,21 +612,12 @@ func (d *deployment) hasPhase(name string) bool {
 func (d *deployment) readPhases() []string {
 	seen := map[string]struct{}{}
 	var out []string
-	add := func(name string) {
-		if _, ok := seen[name]; ok {
-			return
-		}
-		if !phaseRe.MatchString(name) {
-			return
+	for _, name := range d.phaseNames() {
+		if _, ok := seen[name]; ok || !phaseRe.MatchString(name) {
+			continue
 		}
 		seen[name] = struct{}{}
 		out = append(out, name)
-	}
-	for _, name := range watchedPhases {
-		add(name)
-	}
-	for _, name := range d.phaseNames() {
-		add(name)
 	}
 	return out
 }

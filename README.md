@@ -184,7 +184,7 @@ zones:
       - waf-test.example.com
 ```
 
-A real run reads `CLOUDFLARE_API_TOKEN` from the environment. Do not pass the token as a flag. Scope it to the test zone with Zone WAF Write and analytics read. Do not grant account WAF write. The run snapshots entry points, refuses a zone that already has rules unless you pass `--override-existing`, replays the cases at one request per second (40 by default, at most 100), and restores the snapshot on success, failure, and interrupt.
+A real run reads `CLOUDFLARE_API_TOKEN` from the environment. Do not pass the token as a flag. Scope it to the test zone with Zone WAF Write and analytics read. Do not grant account WAF write. The run snapshots the phases it will write, refuses one of those phases that already has rules unless you pass `--override-existing`, and treats a missing entry point (HTTP 404 or error code 10003) as empty. A phase the zone does not support is skipped. A refused update restores what was already written and prints Cloudflare's message. `--skip-unsupported` drops the refused rules and marks the cases they decided inconclusive. Requests go out at one per second (40 by default, at most 100), and the snapshot is restored on success, failure, and interrupt.
 
 The report has three columns: expected, offline, and live. `DIVERGENCE` means the offline engine and Cloudflare disagreed. `FAIL` means the live outcome missed the expectation. A case can be both. `--junit` records the same fields.
 

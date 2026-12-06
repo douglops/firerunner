@@ -183,19 +183,17 @@ func TestExistingRulesOverrideAndRestore(t *testing.T) {
 	}
 }
 
-func TestWatchedPhaseRefusesWithoutOverride(t *testing.T) {
+func TestIrrelevantPhaseIsNotRead(t *testing.T) {
 	w := newWorld(t)
+	w.eventAction = "block"
 	w.rules["http_request_sbfm"] = `[{"action":"block","expression":"true"}]`
 	rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: "true", Action: "block"})
-	opts := w.options(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "block", ""))
-	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "http_request_sbfm") {
-		t.Fatal(err)
-	}
-	if len(w.puts) != 0 {
-		t.Fatal("wrote a phase")
+	rep, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "block", ""))
+	if err != nil || !rep.OK() {
+		t.Fatalf("%v\n%s", err, Format(rep))
 	}
 	for _, path := range w.paths {
-		if strings.Contains(path, "/accounts/") {
+		if strings.Contains(path, "http_request_sbfm") || strings.Contains(path, "/accounts/") {
 			t.Fatal(path)
 		}
 	}
@@ -204,7 +202,8 @@ func TestWatchedPhaseRefusesWithoutOverride(t *testing.T) {
 func TestRestoreOnAPIFailureAndCancel(t *testing.T) {
 	t.Run("put failure", func(t *testing.T) {
 		w := newWorld(t)
-		w.failPutFrom = 1
+		w.failPutFrom = 2
+		w.eventAction = "block"
 		rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: "true", Action: "block"})
 		opts := w.options(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "block", ""))
 		_, err := Run(context.Background(), opts)
@@ -254,6 +253,137 @@ func TestRestoreOnAPIFailureAndCancel(t *testing.T) {
 		}
 	})
 }
+
+func TestZoneSnapshotEdges(t *testing.T) {
+	t.Run("code 10003 is an empty snapshot", func(t *testing.T) {
+		w := newWorld(t)
+		w.notFoundHTTP = http.StatusOK
+		w.eventAction = "block"
+		rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: `http.request.uri.path eq "/admin"`, Action: "block"})
+		rep, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/admin", "block", "block-admin"))
+		if err != nil || !rep.OK() {
+			t.Fatalf("%v\n%s", err, Format(rep))
+		}
+		if strings.TrimSpace(w.rules["http_request_firewall_custom"]) != "[]" {
+			t.Fatalf("restore left %s", w.rules["http_request_firewall_custom"])
+		}
+	})
+
+	t.Run("unknown phase does not abort", func(t *testing.T) {
+		w := newWorld(t)
+		w.unknownPhase["http_request_sbfm"] = `unknown phase "http_request_sbfm"`
+		w.eventAction = "block"
+		rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: `http.request.uri.path eq "/admin"`, Action: "block"})
+		rs.Spec.Phases = append(rs.Spec.Phases, model.PhaseBlock{
+			Name: "http_request_sbfm",
+			Entrypoints: []model.Entrypoint{{
+				Ref: "sbfm", Scope: "zone", Kind: "zone",
+				Rules: []model.Rule{{Ref: "block-bots", Expression: `http.request.uri.path eq "/bot"`, Action: "block"}},
+			}},
+		})
+		suite := oneCase(rs.Metadata.Name, "https://shop.example.com/admin", "block", "block-admin")
+		suite.Spec.Cases = append(suite.Spec.Cases, model.Case{
+			Name:    "bot",
+			Request: &model.Request{Method: "GET", URL: "https://shop.example.com/bot"},
+			Expect:  &model.Expectation{Action: "block", Rule: "block-bots"},
+		})
+		rep, err := w.run(t, rs, suite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.Passed != 1 || rep.Inconclusive != 1 {
+			t.Fatalf("%s", Format(rep))
+		}
+		for _, put := range w.puts {
+			if strings.Contains(put, "block-bots") {
+				t.Fatalf("deployed unsupported phase: %s", put)
+			}
+		}
+		text := Format(rep)
+		if !strings.Contains(text, "http_request_sbfm") || !strings.Contains(text, "was not deployed") || !strings.Contains(text, "block-bots") {
+			t.Fatal(text)
+		}
+	})
+
+	t.Run("rejected put restores earlier phases", func(t *testing.T) {
+		w := newWorld(t)
+		w.rejectPutOnce = map[string]string{
+			"http_ratelimit": "not entitled to use cf.bot_management.score " + testToken,
+		}
+		w.eventAction = "block"
+		rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: `http.request.uri.path eq "/admin"`, Action: "block"})
+		rs.Spec.Phases = append(rs.Spec.Phases, model.PhaseBlock{
+			Name: "http_ratelimit",
+			Entrypoints: []model.Entrypoint{{
+				Ref: "rate", Scope: "zone", Kind: "zone",
+				Rules: []model.Rule{{
+					Ref: "login-rate", Expression: `cf.bot_management.score lt 30`, Action: "managed_challenge",
+				}},
+			}},
+		})
+		_, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/admin", "block", "block-admin"))
+		if err == nil || strings.Contains(err.Error(), testToken) {
+			t.Fatalf("%v", err)
+		}
+		msg := err.Error()
+		for _, want := range []string{"http_ratelimit", "login-rate", "not entitled to use cf.bot_management.score", "refused"} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("missing %q\n%s", want, msg)
+			}
+		}
+		if strings.TrimSpace(w.rules["http_request_firewall_custom"]) != "[]" {
+			t.Fatalf("custom phase was not restored: %s", w.rules["http_request_firewall_custom"])
+		}
+		if _, ok := w.rules["http_ratelimit"]; ok {
+			t.Fatalf("rejected phase was stored: %s", w.rules["http_ratelimit"])
+		}
+	})
+
+	t.Run("skip unsupported drops the refused rule", func(t *testing.T) {
+		w := newWorld(t)
+		w.rejectPutOnce = map[string]string{
+			"http_request_firewall_custom": `rules[1].expression: not entitled to use cf.bot_management.score`,
+		}
+		w.eventAction = "block"
+		rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: `http.request.uri.path eq "/admin"`, Action: "block"})
+		rs.Spec.Phases[0].Entrypoints[0].Rules = append(rs.Spec.Phases[0].Entrypoints[0].Rules, model.Rule{
+			Ref: "low-bots", Expression: `cf.bot_management.score lt 30`, Action: "managed_challenge",
+		})
+		suite := oneCase(rs.Metadata.Name, "https://shop.example.com/admin", "block", "block-admin")
+		suite.Spec.Cases = append(suite.Spec.Cases, model.Case{
+			Name: "bots",
+			Request: &model.Request{
+				Method: "POST", URL: "https://shop.example.com/login",
+				BotScore: intPtr(10),
+			},
+			Expect: &model.Expectation{Action: "managed_challenge", Rule: "low-bots"},
+		})
+		opts := w.options(t, rs, suite)
+		opts.SkipUnsupported = true
+		rep, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.Passed != 1 || rep.Inconclusive != 1 {
+			t.Fatalf("%s", Format(rep))
+		}
+		var deployed string
+		for _, put := range w.puts {
+			if strings.Contains(put, "block-admin") && !strings.Contains(put, "low-bots") {
+				deployed = put
+			}
+		}
+		if deployed == "" {
+			t.Fatalf("retry did not deploy the remaining rule: %v", w.puts)
+		}
+		retry := w.puts[len(w.puts)-2]
+		if strings.Contains(retry, "low-bots") {
+			t.Fatalf("retry still contains the refused rule: %s", retry)
+		}
+	})
+}
+
+func intPtr(v int) *int { return &v }
 
 func TestCustomRulesetIsDeletedOnRestore(t *testing.T) {
 	w := newWorld(t)
@@ -433,28 +563,31 @@ func TestGraphQLRetriesWithoutPath(t *testing.T) {
 }
 
 type world struct {
-	t           *testing.T
-	api         *httptest.Server
-	edge        *httptest.Server
-	mu          sync.Mutex
-	rules       map[string]string
-	puts        []string
-	posts       []string
-	deletes     []string
-	paths       []string
-	edgeReqs    []edgeReq
-	eventAction string
-	eventRule   string
-	mitigated   string
-	edgeStatus  int
-	failPutFrom int
-	putN        int
-	dropGraphQL int
-	graphql     int
-	graphqlErr  string
-	noRay       bool
-	failOnCall  bool
-	edgeWait    func(*http.Request)
+	t             *testing.T
+	api           *httptest.Server
+	edge          *httptest.Server
+	mu            sync.Mutex
+	rules         map[string]string
+	puts          []string
+	posts         []string
+	deletes       []string
+	paths         []string
+	edgeReqs      []edgeReq
+	eventAction   string
+	eventRule     string
+	mitigated     string
+	edgeStatus    int
+	failPutFrom   int
+	putN          int
+	notFoundHTTP  int
+	unknownPhase  map[string]string
+	rejectPutOnce map[string]string
+	dropGraphQL   int
+	graphql       int
+	graphqlErr    string
+	noRay         bool
+	failOnCall    bool
+	edgeWait      func(*http.Request)
 }
 
 type edgeReq struct {
@@ -466,7 +599,12 @@ type edgeReq struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, rules: map[string]string{}}
+	w := &world{
+		t:             t,
+		rules:         map[string]string{},
+		unknownPhase:  map[string]string{},
+		rejectPutOnce: map[string]string{},
+	}
 	w.api = httptest.NewServer(http.HandlerFunc(w.serveAPI))
 	w.edge = httptest.NewServer(http.HandlerFunc(w.serveEdge))
 	t.Cleanup(w.api.Close)
@@ -558,9 +696,18 @@ func (w *world) serveEntrypoint(rw http.ResponseWriter, method, path string, bod
 	if method == http.MethodGet {
 		w.mu.Lock()
 		raw, ok := w.rules[phase]
+		why := w.unknownPhase[phase]
+		status := w.notFoundHTTP
 		w.mu.Unlock()
+		if why != "" {
+			writeJSON(rw, http.StatusBadRequest, map[string]any{"success": false, "errors": []any{map[string]any{"code": 10000, "message": why}}})
+			return
+		}
 		if !ok {
-			writeJSON(rw, http.StatusNotFound, map[string]any{"success": false, "errors": []any{map[string]any{"code": 10003, "message": "not found"}}})
+			if status == 0 {
+				status = http.StatusNotFound
+			}
+			writeJSON(rw, status, map[string]any{"success": false, "errors": []any{map[string]any{"code": 10003, "message": "could not find entrypoint ruleset in this phase"}}})
 			return
 		}
 		writeJSON(rw, http.StatusOK, map[string]any{"success": true, "errors": []any{}, "result": map[string]any{"id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rules": json.RawMessage(raw)}})
@@ -574,8 +721,19 @@ func (w *world) serveEntrypoint(rw http.ResponseWriter, method, path string, bod
 	w.putN++
 	n := w.putN
 	fail := w.failPutFrom > 0 && n >= w.failPutFrom
+	reject := w.rejectPutOnce[phase]
+	if reject != "" {
+		delete(w.rejectPutOnce, phase)
+	}
 	w.puts = append(w.puts, string(body))
 	w.mu.Unlock()
+	if reject != "" {
+		writeJSON(rw, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"errors":  []any{map[string]any{"code": 1001, "message": reject}},
+		})
+		return
+	}
 	if fail {
 		writeJSON(rw, http.StatusInternalServerError, map[string]any{
 			"success": false,

@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +35,7 @@ type Options struct {
 	RPS              int
 	MaxRequests      int
 	EventWait        time.Duration
+	SkipUnsupported  bool
 	Version          string
 	Stdout           io.Writer
 	Stderr           io.Writer
@@ -159,6 +162,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		dep:        dep,
 		snaps:      map[string]phaseSnap{},
 		idToRef:    map[string]string{},
+		refused:    map[string]string{},
 		now:        opts.now,
 		sleep:      opts.sleep,
 	}
@@ -218,6 +222,7 @@ type runner struct {
 	wrote      []string
 	created    []string
 	idToRef    map[string]string
+	refused    map[string]string
 	restored   bool
 	sent       int
 	now        func() time.Time
@@ -257,6 +262,10 @@ func (r *runner) snapshot(ctx context.Context) error {
 			return err
 		}
 		r.snaps[phase] = snap
+		if snap.Unsupported {
+			r.dropPhase(phase, snap.UnsupportedWhy)
+			continue
+		}
 		if snap.empty() {
 			continue
 		}
@@ -324,6 +333,9 @@ func (r *runner) deploy(ctx context.Context) error {
 		waiting = next
 	}
 	for _, ph := range r.dep.Phases {
+		if r.snaps[ph.Phase].Unsupported {
+			continue
+		}
 		body, err := marshalRules(ph.Rules, ids)
 		if err != nil {
 			return err
@@ -331,16 +343,147 @@ func (r *runner) deploy(ctx context.Context) error {
 		if isEmptyRules(body) && r.snaps[ph.Phase].empty() {
 			continue
 		}
-		r.wrote = append(r.wrote, ph.Phase)
 		got, err := r.api.putRules(ctx, r.zoneID, ph.Phase, body)
 		if err != nil {
-			return err
+			if unknownPhaseMessage(err.Error()) {
+				r.dropPhase(ph.Phase, err.Error())
+				continue
+			}
+			if r.opts.SkipUnsupported {
+				if err := r.retryWithoutRefused(ctx, ph, ids, err); err != nil {
+					return err
+				}
+				continue
+			}
+			return phaseRefuse(ph, err)
 		}
-		for ruleID, ref := range got {
-			r.idToRef[ruleID] = ref
-		}
+		r.noteWrote(ph.Phase, got)
 	}
 	return nil
+}
+
+func (r *runner) noteWrote(phase string, ids map[string]string) {
+	r.wrote = append(r.wrote, phase)
+	for ruleID, ref := range ids {
+		r.idToRef[ruleID] = ref
+	}
+}
+
+func (r *runner) dropPhase(phase, why string) {
+	why = scrub(r.token, why)
+	r.dep.Notes = append(r.dep.Notes, fmt.Sprintf("phase %s is not available on this zone (%s); its rules were not deployed", phase, why))
+	for _, ph := range r.dep.Phases {
+		if ph.Phase != phase {
+			continue
+		}
+		for _, rule := range ph.Rules {
+			r.refused[rule.Ref] = why
+		}
+	}
+}
+
+func (r *runner) retryWithoutRefused(ctx context.Context, ph phaseSpec, ids map[string]string, putErr error) error {
+	why := scrub(r.token, putErr.Error())
+	drop := citedRuleIndexes(ph.Rules, why)
+	if len(drop) == 0 {
+		for i := range ph.Rules {
+			drop = append(drop, i)
+		}
+	}
+	skip := map[int]bool{}
+	for _, i := range drop {
+		skip[i] = true
+	}
+	var remain []apiRule
+	var dropped []string
+	for i, rule := range ph.Rules {
+		if skip[i] {
+			r.refused[rule.Ref] = why
+			dropped = append(dropped, rule.Ref)
+			continue
+		}
+		remain = append(remain, rule)
+	}
+	r.dep.Notes = append(r.dep.Notes, fmt.Sprintf("phase %s dropped rules %s after Cloudflare refused the update: %s", ph.Phase, strings.Join(dropped, ", "), why))
+	if len(remain) == 0 {
+		return nil
+	}
+	body, err := marshalRules(remain, ids)
+	if err != nil {
+		return err
+	}
+	got, err := r.api.putRules(ctx, r.zoneID, ph.Phase, body)
+	if err != nil {
+		return phaseRefuse(ph, err)
+	}
+	r.noteWrote(ph.Phase, got)
+	return nil
+}
+
+func phaseRefuse(ph phaseSpec, err error) error {
+	msg := err.Error()
+	named := citedRuleRefs(ph.Rules, msg)
+	which := strings.Join(named, ", ")
+	if which == "" {
+		refs := make([]string, 0, len(ph.Rules))
+		for _, rule := range ph.Rules {
+			if rule.Ref != "" {
+				refs = append(refs, rule.Ref)
+			}
+		}
+		which = strings.Join(refs, ", ")
+	}
+	return fmt.Errorf("cloudflare refused phase %s (rules %s): %s", ph.Phase, which, msg)
+}
+
+var ruleIndexRE = regexp.MustCompile(`rules\[(\d+)\]`)
+
+func citedRuleRefs(rules []apiRule, msg string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(ref string) {
+		if ref == "" || seen[ref] {
+			return
+		}
+		seen[ref] = true
+		out = append(out, ref)
+	}
+	for _, match := range ruleIndexRE.FindAllStringSubmatch(msg, -1) {
+		n, err := strconv.Atoi(match[1])
+		if err != nil || n < 0 || n >= len(rules) {
+			continue
+		}
+		add(rules[n].Ref)
+	}
+	lower := strings.ToLower(msg)
+	for _, rule := range rules {
+		if rule.Expression != "" && strings.Contains(lower, strings.ToLower(rule.Expression)) {
+			add(rule.Ref)
+		}
+	}
+	return out
+}
+
+func citedRuleIndexes(rules []apiRule, msg string) []int {
+	refs := citedRuleRefs(rules, msg)
+	if len(refs) == 0 {
+		return nil
+	}
+	want := map[string]bool{}
+	for _, ref := range refs {
+		want[ref] = true
+	}
+	var idx []int
+	for i, rule := range rules {
+		if want[rule.Ref] {
+			idx = append(idx, i)
+		}
+	}
+	return idx
+}
+
+func unknownPhaseMessage(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), "unknown phase")
 }
 
 func rulesReady(rules []apiRule, ids map[string]string) bool {
@@ -462,6 +605,14 @@ func (r *runner) one(ctx context.Context, caseName string, st stepPlan, offlineS
 	}
 	obs := observe(resp, events)
 	judged := judge(st.exp, off, obs, r.idToRef)
+	if ref, reason, ok := r.refusedRule(off); ok {
+		judged = stepJudgment{
+			Status:   statusInconclusive,
+			Live:     "inconclusive",
+			Notes:    []string{fmt.Sprintf("rule %s was not deployed: %s", ref, reason)},
+			Warnings: judged.Warnings,
+		}
+	}
 	view := StepView{
 		Expected: expectedLabel(st.exp),
 		Offline:  displayOffline(off),
@@ -469,6 +620,21 @@ func (r *runner) one(ctx context.Context, caseName string, st stepPlan, offlineS
 		Notes:    judged.Notes,
 	}
 	return view, judged, nil
+}
+
+func (r *runner) refusedRule(st engine.StepResult) (string, string, bool) {
+	if reason, ok := r.refused[st.Rule]; ok {
+		return st.Rule, reason, true
+	}
+	for _, ev := range st.Events {
+		if ev.Kind != "match" && ev.Kind != "rate" {
+			continue
+		}
+		if reason, ok := r.refused[ev.Rule]; ok {
+			return ev.Rule, reason, true
+		}
+	}
+	return "", "", false
 }
 
 func (r *runner) poll(ctx context.Context, path, ray string) ([]fwEvent, error) {

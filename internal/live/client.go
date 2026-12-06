@@ -14,14 +14,21 @@ import (
 	"time"
 )
 
-// errNotFound is a missing phase entry point. Cloudflare returns 404 for that.
+// errNotFound is a missing phase entry point. Cloudflare returns HTTP 404 for
+// that, and also success=false with error code 10003 while the entry point
+// does not exist yet.
 var errNotFound = errors.New("entrypoint not found")
 
+// errCodeMissingEntrypoint is Cloudflare's "could not find entrypoint ruleset".
+const errCodeMissingEntrypoint = 10003
+
 type phaseSnap struct {
-	Phase   string
-	Existed bool
-	Rules   json.RawMessage
-	Count   int
+	Phase          string
+	Existed        bool
+	Rules          json.RawMessage
+	Count          int
+	Unsupported    bool
+	UnsupportedWhy string
 }
 
 func (s phaseSnap) empty() bool { return s.Count == 0 }
@@ -150,8 +157,11 @@ func (c *cfClient) getEntrypoint(ctx context.Context, zone, phase string) (phase
 	}
 	status, body, err := c.do(ctx, http.MethodGet, path, nil)
 	snap := phaseSnap{Phase: phase, Rules: json.RawMessage("[]")}
-	if errors.Is(err, errNotFound) || status == http.StatusNotFound {
+	if missingEntrypoint(status, body) || errors.Is(err, errNotFound) {
 		return snap, nil
+	}
+	if why, ok := unknownPhase(body, err); ok {
+		return phaseSnap{Phase: phase, Unsupported: true, UnsupportedWhy: c.scrub(why)}, nil
 	}
 	if err != nil {
 		return phaseSnap{}, err
@@ -357,6 +367,44 @@ func (c *cfClient) do(ctx context.Context, method, path string, body []byte) (in
 		return resp.StatusCode, raw, fmt.Errorf("cloudflare %s %s: %s", method, path, c.scrub(env.message()))
 	}
 	return resp.StatusCode, raw, nil
+}
+
+func missingEntrypoint(status int, raw []byte) bool {
+	if status == http.StatusNotFound {
+		return true
+	}
+	env, ok := decodeEnvelope(raw)
+	if !ok {
+		return false
+	}
+	for _, item := range env.Errors {
+		if item.Code == errCodeMissingEntrypoint {
+			return true
+		}
+	}
+	return false
+}
+
+func unknownPhase(raw []byte, err error) (string, bool) {
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if env, ok := decodeEnvelope(raw); ok && env.message() != "" {
+		msg = env.message()
+	}
+	if strings.Contains(strings.ToLower(msg), "unknown phase") {
+		return msg, true
+	}
+	return "", false
+}
+
+func decodeEnvelope(raw []byte) (apiEnvelope, bool) {
+	var env apiEnvelope
+	if len(raw) == 0 || json.Unmarshal(raw, &env) != nil {
+		return apiEnvelope{}, false
+	}
+	return env, true
 }
 
 func apiMessage(raw []byte) string {

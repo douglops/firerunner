@@ -53,6 +53,7 @@ Exit 0 when every case passed. Exit 1 when a case failed or was inconclusive. Ex
 	cmd.Flags().StringVar(&flags.scope, "scope", "", "scope file listing allowed zone ids and hostnames")
 	cmd.Flags().StringVar(&flags.ruleset, "ruleset", "", "ruleset name when more than one is loaded")
 	cmd.Flags().BoolVar(&flags.override, "override-existing", false, "replace entry points that already have rules, and restore them afterwards")
+	cmd.Flags().BoolVar(&flags.skipUnsupported, "skip-unsupported", false, "if Cloudflare refuses a phase update, drop the refused rules and mark cases decided by those rules inconclusive")
 	cmd.Flags().IntVar(&flags.rps, "rps", live.DefaultRPS, "maximum test requests per second to the hostname (1 to 5)")
 	cmd.Flags().IntVar(&flags.maxRequests, "max-requests", live.DefaultMaxRequests, "maximum test requests to the hostname (1 to 100)")
 	cmd.Flags().DurationVar(&flags.eventWait, "event-wait", live.DefaultEventWait, "how long to poll security events for each request")
@@ -60,22 +61,23 @@ Exit 0 when every case passed. Exit 1 when a case failed or was inconclusive. Ex
 }
 
 type testFlags struct {
-	junitPath   string
-	live        bool
-	dryRun      bool
-	confirm     bool
-	zone        string
-	hostname    string
-	scope       string
-	ruleset     string
-	override    bool
-	rps         int
-	maxRequests int
-	eventWait   time.Duration
+	junitPath       string
+	live            bool
+	dryRun          bool
+	confirm         bool
+	zone            string
+	hostname        string
+	scope           string
+	ruleset         string
+	override        bool
+	skipUnsupported bool
+	rps             int
+	maxRequests     int
+	eventWait       time.Duration
 }
 
 func liveFlagsSet(cmd *cobra.Command) bool {
-	for _, name := range []string{"dry-run", "confirm-live", "zone", "hostname", "scope", "ruleset", "override-existing", "rps", "max-requests", "event-wait"} {
+	for _, name := range []string{"dry-run", "confirm-live", "zone", "hostname", "scope", "ruleset", "override-existing", "skip-unsupported", "rps", "max-requests", "event-wait"} {
 		if cmd.Flags().Changed(name) {
 			return true
 		}
@@ -132,6 +134,7 @@ func runLive(cmd *cobra.Command, paths []string, flags testFlags) error {
 		Confirm:          flags.confirm,
 		DryRun:           flags.dryRun,
 		OverrideExisting: flags.override,
+		SkipUnsupported:  flags.skipUnsupported,
 		RPS:              flags.rps,
 		MaxRequests:      flags.maxRequests,
 		EventWait:        flags.eventWait,
