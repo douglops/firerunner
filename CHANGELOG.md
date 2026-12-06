@@ -2,11 +2,39 @@
 
 ## Unreleased
 
-- `validate` parses every Rules language expression.
-- `test` evaluates the phase pipeline, rate-limit replay, and managed-rule stubs. `--junit` writes JUnit XML.
-- `import` reads Terraform HCL (rulesets v4 and v5, legacy firewall rules, legacy rate limits) and writes v1 YAML. `test` and `lint` load `.tf` files in the given paths.
-- `lint` reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Findings are `proven` or `heuristic`.
-- A composite GitHub Action and a GoReleaser config. Releases are not published from this repository.
-- The README banner, contributor docs, and issue and pull request templates.
+## v0.1.0
 
-The license is TBD.
+First public release. Offline evaluation of stacked Cloudflare WAF configuration, milestones M0 through M4 in [docs/ROADMAP.md](docs/ROADMAP.md). Live mode (M5) is not included. There is no Cloudflare API client and no token flag.
+
+### Validate and schema
+
+- Go CLI for `firerunner/v1` Ruleset and TestSuite documents. `firerunner validate` checks the generated JSON Schema, the semantic rules, and every Rules language expression. A broken document names the file, line, and field (#2).
+- `schema/firerunner-v1.schema.json` is generated from `internal/model`.
+- Distroless static image. Local `.env` files are gitignored (#1).
+
+### Rules language and tests
+
+- Pure-Go Rules language subset. `unknown` does not match and does not prove a non-match (#3, #11).
+- `firerunner test` walks Cloudflare's phase order, account entry point then zone entry point, including terminating actions, `log`, skip, rate-limit replay, and managed-rule stubs (#4).
+- A threshold of 5 trips on the 6th counted request. A partial managed catalog is inconclusive, which is not a pass.
+- `--junit` writes JUnit XML (#9).
+
+### Terraform import
+
+- `firerunner import` reads `cloudflare_ruleset` from provider v4 (repeated blocks) and v5 (lists), including action parameters, logging, overrides, and rate-limit objects (#7, #12).
+- Legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit` map onto v1 rules. A value that cannot be reduced stays as written and is marked `unknown` (#7).
+
+### Lint, CI, and the Action
+
+- `firerunner lint` reports unreachable, shadowed, overlapping, and over-broad rules. Each finding is `proven` or `heuristic`. `--sarif` writes SARIF (#8, #9).
+- Composite GitHub Action with no live-mode input. It builds the binary from the checked-out ref (#9).
+- Fuzz targets for the parser and the HCL importer, and golden CLI output (#14).
+- CI runs `govulncheck`. Actions are pinned by commit SHA (#16).
+- README, design notes, schema reference, and contributor docs (#6, #10, #15).
+
+### Distribution
+
+- GoReleaser publishes linux, darwin, and windows archives for amd64 and arm64, plus `checksums.txt` and an SBOM per archive, from `.github/workflows/release.yml` when a `v*` tag is pushed.
+- Apache License, Version 2.0. Copyright 2024-2026 Doug Oliveira (nullniverse).
+
+Work merged for this release: #1, #2, #3, #4, #6, #7, #8, #9, #10, #11, #12, #14, #15, and #16.

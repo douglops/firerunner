@@ -25,9 +25,11 @@ Behavior is specified in [docs/DESIGN.md](docs/DESIGN.md). If Cloudflare's publi
 - Keep the diff limited to the slice.
 - Add or update tests. Table tests for the rules language, golden output for the shop example when the trace changes.
 - Update the README status table and the roadmap checkboxes when a command's behavior changes.
-- Do not add a LICENSE file. The license is the owner's decision.
-- Do not commit `.env` files. The loader refuses to read them.
+- The license is Apache-2.0. Copyright 2024-2026 Doug Oliveira (nullniverse). See LICENSE and NOTICE.
+- Do not commit `.env` files. `.env.example` is the only dotenv file in git, and its values stay empty. The loader refuses to read `.env`.
 
 ## Commit messages
 
 State what changed and why in the subject and the body. The body should still make sense when someone reads it next to the diff.
+
+Notes for coding agents are in [AGENTS.md](AGENTS.md).

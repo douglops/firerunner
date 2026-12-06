@@ -107,7 +107,7 @@ Acceptance:
 
 ### M4b — GitHub Action
 
-`action.yml` runs the released binary, uploads JUnit and SARIF, and has no live-mode input. The workflow that publishes the binary can be a follow-up if release plumbing is larger than the action itself. Keep the action's workflow_dispatch story out of this PR; live mode is M5.
+`action.yml` builds the binary from the checked-out ref, uploads JUnit and SARIF, and has no live-mode input. `.github/workflows/release.yml` publishes release archives when a `v*` tag is pushed. Keep the action's workflow_dispatch story out of this work; live mode is M5.
 
 Acceptance:
 

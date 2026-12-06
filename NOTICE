@@ -1,0 +1,10 @@
+Firerunner
+Copyright 2024-2026 Doug Oliveira (nullniverse)
+
+This product is licensed under the Apache License, Version 2.0.
+The terms are in the LICENSE file and at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Third-party Go modules listed in go.mod and go.sum remain under their
+own licenses. They are not relicensed by this NOTICE.

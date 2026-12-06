@@ -4,7 +4,9 @@ Firerunner does not take a Cloudflare token and does not read dotenv files. Do n
 
 ## Reporting a vulnerability
 
-Open a private security advisory on this repository if you can. If you cannot, email the repository owner. Describe the impact and a way to reproduce it. Please do not file a public issue for an unfixed vulnerability.
+Report vulnerabilities privately through a [GitHub security advisory](https://github.com/nullniverse/firerunner/security/advisories/new).
+
+Describe the impact and a way to reproduce it. Do not open a public issue for an unfixed vulnerability.
 
 ## What this tool will not do
 
