@@ -17,6 +17,21 @@ jobs:
           command: test
           paths: examples
           junit: firerunner-junit.xml
+  external-caller:
+    # Runs the action the way another repository would: the action lives in a
+    # subfolder and the workspace root has no Go module.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: firerunner-src
+      - run: cp -R firerunner-src/examples ./waf
+      - uses: ./firerunner-src
+        with:
+          command: test
+          paths: waf
+          junit: external-junit.xml
+      - run: test -f external-junit.xml
   expected-failure:
     runs-on: ubuntu-latest
     steps:

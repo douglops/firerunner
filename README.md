@@ -149,7 +149,7 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: douglops/firerunner@v0.1.0
+- uses: douglops/firerunner@v0.1.1
   with:
     command: test
     paths: examples

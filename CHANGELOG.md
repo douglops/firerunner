@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.1.1
+
+### Fixed
+
+- The GitHub Action now builds Firerunner from its own checkout (`github.action_path`) instead of the caller's workspace, so it works from other repositories. v0.1.0's Action only worked inside this repo.
+- CI runs the Action from a subfolder, the way an outside repository calls it.
+
+### Added
+
+- Marketplace branding and author in `action.yml`.
+
 ## v0.1.0
 
 First public release. Offline evaluation of stacked Cloudflare WAF configuration, milestones M0 through M4 in [docs/ROADMAP.md](docs/ROADMAP.md). Live mode (M5) is not included. There is no Cloudflare API client and no token flag.
