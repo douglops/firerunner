@@ -9,6 +9,7 @@
 ### Changed
 
 - When no firewall event arrives within `--event-wait` and the HTTP response shows no block or challenge, a live outcome is `allow` only if the expectation and the offline verdict are both a plain `allow`. Log and skip, including an offline allow that came from a skip, are inconclusive (`no event observed`) so a late event is not reported as a match or a divergence.
+- Live snapshot and deploy only touch zone phases the ruleset would write. A missing entry point (`404` or error code 10003) is an empty snapshot. An unknown phase is skipped instead of aborting the run, and a refused PUT restores phases already written and names the phase, the rules, and Cloudflare's message. `--skip-unsupported` drops the refused rules and marks cases those rules decided inconclusive.
 
 ## v0.1.1
 
