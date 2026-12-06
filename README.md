@@ -1,12 +1,15 @@
 <p align="center"><img src="docs/assets/firerunner-banner.jpg" alt="Firerunner" width="720"></p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/nullniverse/firerunner/actions/workflows/ci.yml"><img src="https://github.com/nullniverse/firerunner/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
 # Firerunner
 
 Firerunner tells you what a stacked Cloudflare WAF configuration will do to a request before that configuration reaches production.
 
 Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The tool is offline: it does not call the Cloudflare API, it does not read a dotenv file, and it does not take a token.
-
-The license is TBD. There is no LICENSE file yet. Adding one, and changing repository visibility, are the owner's decisions.
 
 ## Status
 
@@ -142,11 +145,11 @@ A wrong expectation exits 1 and prints the trace: which rules matched, which wer
 
 `.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set.
 
-The composite action in `action.yml` has no live-mode input. It builds the binary from the checkout. Release binaries are described by `.goreleaser.yaml` and are not published from this repository.
+The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out. `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA.
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: ./.
+- uses: nullniverse/firerunner@v0.1.0
   with:
     command: test
     paths: examples
@@ -181,4 +184,8 @@ docker build -t firerunner .
 docker run --rm -v "$PWD:/work" -w /work firerunner test examples
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [AGENTS.md](AGENTS.md).
+
+## License
+
+Firerunner is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2024-2026 Doug Oliveira (nullniverse). Attribution for this project and its third-party modules is in [NOTICE](NOTICE).

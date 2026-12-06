@@ -1,5 +1,10 @@
-# Builds release binaries. Do not publish from CI; there is no release workflow.
+# Copyright 2024-2026 Doug Oliveira (nullniverse)
+# SPDX-License-Identifier: Apache-2.0
+#
+# .github/workflows/release.yml publishes a GitHub Release on v* tags.
 version: 2
+
+project_name: firerunner
 
 builds:
   - id: firerunner
@@ -7,6 +12,8 @@ builds:
     binary: firerunner
     env:
       - CGO_ENABLED=0
+    flags:
+      - -trimpath
     goos:
       - linux
       - darwin
@@ -23,12 +30,31 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+      - CHANGELOG.md
 
 checksum:
   name_template: checksums.txt
+
+sboms:
+  - id: archive
+    artifacts: archive
 
 changelog:
   disable: true
 
 release:
-  disable: true
+  github:
+    owner: nullniverse
+    name: firerunner
+  header: |
+    ## Firerunner {{ .Tag }}
+
+    Copyright 2024-2026 Doug Oliveira (nullniverse). Licensed under the Apache License, Version 2.0.
+
+    Notes are in [CHANGELOG.md](https://github.com/nullniverse/firerunner/blob/{{ .Tag }}/CHANGELOG.md).
+  footer: |
+    Firerunner evaluates configuration offline. It does not call the Cloudflare API.

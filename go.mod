@@ -1,3 +1,6 @@
+// Copyright 2024-2026 Doug Oliveira (nullniverse)
+// SPDX-License-Identifier: Apache-2.0
+
 module github.com/nullniverse/firerunner
 
 go 1.26.11
