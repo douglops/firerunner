@@ -698,7 +698,7 @@ func rewriteURL(raw, hostname, targetBase string) (*url.URL, error) {
 	if u.Hostname() == "" {
 		return nil, fmt.Errorf("URL has no host")
 	}
-	path := u.EscapedPath()
+	path := u.Path
 	if path == "" {
 		path = "/"
 	}
@@ -708,17 +708,14 @@ func rewriteURL(raw, hostname, targetBase string) (*url.URL, error) {
 			return nil, fmt.Errorf("invalid test target")
 		}
 		out := *base
-		out.Path = u.Path
-		if out.Path == "" {
-			out.Path = "/"
-		}
+		out.Path = path
 		out.RawPath = ""
 		out.RawQuery = u.RawQuery
 		out.Fragment = ""
 		out.User = nil
 		return &out, nil
 	}
-	return &url.URL{Scheme: "https", Host: hostname, Path: u.Path, RawQuery: u.RawQuery}, nil
+	return &url.URL{Scheme: "https", Host: hostname, Path: path, RawQuery: u.RawQuery}, nil
 }
 
 func refuseForeignHost(u *url.URL, hostname, targetBase string) error {

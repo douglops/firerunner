@@ -139,10 +139,10 @@ func boolString(v bool) string {
 }
 
 func failureType(cs CaseResult) string {
-	switch {
-	case cs.Status == statusInconclusive:
+	switch cs.Status {
+	case statusInconclusive:
 		return "inconclusive"
-	case cs.Status == statusDivergence:
+	case statusDivergence:
 		return "divergence"
 	default:
 		return "expectation"
