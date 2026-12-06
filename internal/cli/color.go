@@ -48,6 +48,11 @@ func paintLine(line string) string {
 	switch {
 	case strings.HasPrefix(line, "PASS"):
 		return colorGreen + "PASS" + colorReset + line[len("PASS"):]
+	case strings.HasPrefix(line, "FAIL DIVERGENCE"):
+		rest := line[len("FAIL DIVERGENCE"):]
+		return colorRed + "FAIL" + colorReset + " " + colorYellow + "DIVERGENCE" + colorReset + rest
+	case strings.HasPrefix(line, "DIVERGENCE"):
+		return colorYellow + "DIVERGENCE" + colorReset + line[len("DIVERGENCE"):]
 	case strings.HasPrefix(line, "FAIL"):
 		return colorRed + "FAIL" + colorReset + line[len("FAIL"):]
 	case strings.HasPrefix(line, "INCONCLUSIVE"):

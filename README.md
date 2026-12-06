@@ -9,20 +9,18 @@
 
 Firerunner tells you what a stacked Cloudflare WAF configuration will do to a request before that configuration reaches production.
 
-Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The tool is offline: it does not call the Cloudflare API, it does not read a dotenv file, and it does not take a token.
+Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The default is offline: `validate`, `test`, `import`, and `lint` do not call the Cloudflare API, do not read a dotenv file, and do not take a token. `firerunner test --live` is opt-in and is described below.
 
 ## Status
 
 | Command | What it does |
 | --- | --- |
 | `firerunner validate` | Checks `firerunner/v1` YAML against the generated JSON Schema and the semantic rules, and parses every Rules language expression |
-| `firerunner test` | Evaluates each case through the phase pipeline. `--junit` writes JUnit XML |
+| `firerunner test` | Evaluates each case through the phase pipeline. `--junit` writes JUnit XML. `--live` is off unless you pass it |
 | `firerunner import` | Reads Terraform HCL and writes v1 YAML. `test` and `lint` also load `.tf` files in the paths you pass |
 | `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Each finding is `proven` or `heuristic` |
 
-Exit codes: **0** success (warnings allowed; `inconclusive` is not a success), **1** a failed or inconclusive test, a lint finding, or a schema or semantic error, **2** usage or configuration error.
-
-Live mode is not implemented.
+Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, and a live divergence is not a success), **1** a failed or inconclusive test, a live divergence, a live restore failure, a lint finding, or a schema or semantic error, **2** usage, a refused live-mode guardrail, or another configuration error.
 
 ## Quickstart
 
@@ -145,7 +143,7 @@ A wrong expectation exits 1 and prints the trace: which rules matched, which wer
 
 `.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set.
 
-The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out. `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA.
+The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out and does not call Cloudflare. `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA.
 
 ```yaml
 - uses: actions/checkout@v4
@@ -166,7 +164,40 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 - `requests_to_origin: true` still counts every request. The test model has no cache status.
 - v1 YAML cannot set a response code. A counting expression that reads `http.response.code` does not mitigate the same step.
 - Legacy products named by a skip are recorded and not simulated.
-- Live checks against a zone are not implemented.
+- Live mode does not deploy account entry points, does not replay fixture timestamps or rate-limit periods, and cannot set `ip`, country, ASN, colo, or bot score on the request the edge sees. If no security event arrives within `--event-wait` and the response shows no block or challenge, log and skip are inconclusive rather than `allow`. A plain allow on both sides can stay allow. A phase entry point that did not exist is restored as an empty rules array. Those gaps are in [docs/DESIGN.md](docs/DESIGN.md#what-live-mode-does-not-decide).
+
+## Live mode
+
+Live mode checks the offline verdict against a zone you already control. It is off unless you pass `--live`. You name the zone id and the hostname, both of which must be listed together in a scope file. `--confirm-live` is required before anything is sent. `--dry-run` prints the `PUT` bodies and the rewritten requests and does not read a token.
+
+```sh
+firerunner test examples --live --dry-run \
+  --zone 0123456789abcdef0123456789abcdef \
+  --hostname waf-test.example.com \
+  --scope scope.yaml
+```
+
+```yaml
+zones:
+  - id: "0123456789abcdef0123456789abcdef"
+    hostnames:
+      - waf-test.example.com
+```
+
+A real run reads `CLOUDFLARE_API_TOKEN` from the environment. Do not pass the token as a flag. Scope it to the test zone with Zone WAF Write and analytics read. Do not grant account WAF write. The run snapshots entry points, refuses a zone that already has rules unless you pass `--override-existing`, replays the cases at one request per second (40 by default, at most 100), and restores the snapshot on success, failure, and interrupt.
+
+The report has three columns: expected, offline, and live. `DIVERGENCE` means the offline engine and Cloudflare disagreed. `FAIL` means the live outcome missed the expectation. A case can be both. `--junit` records the same fields.
+
+```sh
+export CLOUDFLARE_API_TOKEN=...   # not committed; .env is not read
+firerunner test examples --live --confirm-live \
+  --zone 0123456789abcdef0123456789abcdef \
+  --hostname waf-test.example.com \
+  --scope scope.yaml \
+  --junit live-junit.xml
+```
+
+Use a zone that exists for this purpose. The examples talk about `shop.example.com` and a documentation-style zone id. Point `--hostname` at a hostname on your test zone. The case URLs are rewritten to that host. The safety rules and the Cloudflare behaviors this mode does not guess are in [docs/DESIGN.md](docs/DESIGN.md#live-mode).
 
 ## Development
 

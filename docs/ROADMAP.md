@@ -115,6 +115,13 @@ Acceptance:
 
 ## M5 — Live mode
 
-One PR, only if the guardrails in the design are implemented together. `--live` is off by default. A zone that is not on the allowlist exits 2 before a socket opens. Requests go only to the allowlisted hostname. Redirects are not followed. A rate cap and a total cap are on by default. `--dry-run` sends nothing. There is no Cloudflare API client in this PR.
+One PR. The guardrails in the design are implemented together. `--live` is off by default. A zone or hostname that is not in the scope file exits 2 before a socket opens. Requests go only to the scoped hostname. Redirects are not followed. A rate cap and a total cap are on by default. `--dry-run` sends nothing. The zone's entry points are snapshotted and restored. The composite Action stays offline. Tests use a fake API and a fake target. CI does not call a zone.
 
-Acceptance: tests with a local HTTP server show that a host outside the allowlist is refused, a dry run performs no request, and a live run against the local server logs method, URL, and status. The CI workflow does not gain a pull_request job that calls a real zone.
+The first sketch of this milestone said the pull request would not include a Cloudflare API client. The mode that landed deploys zone entry points and reads firewall events, because that is what makes an offline verdict comparable to Cloudflare. The safety section in [DESIGN.md](DESIGN.md) is the constraint on that client.
+
+Acceptance:
+
+- [x] A host outside the scope is refused before a socket opens. `--dry-run` performs no request. A live run against the local fake API and target logs method, URL, and status, then restores the snapshotted entry point.
+- [x] A zone that already has rules is refused unless `--override-existing` is set. Restore still runs when a deploy or a replay fails, and when the context is cancelled.
+- [x] Each case reports expected, offline, and live. Offline-versus-live divergence is distinct from an expectation failure. JUnit includes both. Exit 2 is a guardrail. Exit 1 is a failed, inconclusive, or divergent case, or a restore failure.
+- [x] The CI workflow does not gain a pull_request job that calls a real zone. The Action has no live-mode input.
