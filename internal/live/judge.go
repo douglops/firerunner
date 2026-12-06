@@ -24,6 +24,16 @@ type stepJudgment struct {
 func judge(exp model.Expectation, off engine.StepResult, obs observation, idToRef map[string]string) stepJudgment {
 	j := stepJudgment{Warnings: append([]string{}, obs.Warnings...)}
 	j.Live = displayLive(obs)
+	// A missing firewall event looks like an origin response. Log and skip are
+	// only visible in that event, so calling the outcome allow would turn a
+	// late event into a false pass or a false divergence. A plain allow on
+	// both sides can stay allow. See docs/DESIGN.md.
+	if obs.Defaulted && eventOnlyVerdict(exp, off) {
+		j.Status = statusInconclusive
+		j.Live = "inconclusive"
+		j.Notes = append(j.Notes, "no event observed")
+		return j
+	}
 	if obs.Action == "" {
 		j.Status = statusInconclusive
 		j.Notes = append(j.Notes, "live outcome was not observed")
@@ -70,6 +80,34 @@ func judge(exp model.Expectation, off engine.StepResult, obs observation, idToRe
 		j.Status = statusPass
 	}
 	return j
+}
+
+// eventOnlyVerdict is true when the expectation or the offline result is log
+// or skip, including an offline allow that was produced by a matched skip.
+// Those outcomes are not visible on the HTTP response.
+func eventOnlyVerdict(exp model.Expectation, off engine.StepResult) bool {
+	return eventOnlyAction(exp.Action) || eventOnlyAction(off.Action) || offlineSkip(off)
+}
+
+func eventOnlyAction(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "log", "skip":
+		return true
+	default:
+		return false
+	}
+}
+
+func offlineSkip(st engine.StepResult) bool {
+	if eventOnlyAction(st.Action) && strings.EqualFold(st.Action, "skip") {
+		return true
+	}
+	for _, ev := range st.Events {
+		if strings.EqualFold(ev.Action, "skip") {
+			return true
+		}
+	}
+	return false
 }
 
 func displayLive(obs observation) string {

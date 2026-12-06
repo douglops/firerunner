@@ -24,7 +24,7 @@ const (
 	noteSynthetic = "live requests cannot set ip, country, asn, colo, or bot score; the edge sees the client that sends them"
 	noteRate      = "live mode does not replay fixture timestamps or wait out rate-limit periods; steps are sent in order under --rps"
 	noteHeader    = "live requests set X-Firerunner-Id; a rule that matches that header can diverge from an offline run"
-	noteEvents    = "a security event that arrives after --event-wait is missed; log and skip can look like allow when no event is returned"
+	noteEvents    = "a security event that arrives after --event-wait is missed. Log and skip are inconclusive when no event arrives, not allow"
 	caseHeader    = "X-Firerunner-Id"
 )
 

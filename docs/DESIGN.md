@@ -658,7 +658,9 @@ Zone entry points are written with `PUT /zones/{zone_id}/rulesets/phases/{phase}
 
 Each case URL is rewritten to `https://<hostname>`. The path and query are kept. The case's host is not used as a destination. `X-Firerunner-Id` is set on the request so an operator can find it in their own logs. The response's `cf-ray` is the join key. Events come from `firewallEventsAdaptive` on `POST https://api.cloudflare.com/client/v4/graphql`, using the query shape in [Querying Firewall Events](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-firewall-events/). The filter is the time window and `clientRequestPath`. Returned events are matched to the ray in the client. If that returns nothing, the query is repeated without the path filter and still matched by ray, because the dataset's path encoding is not specified. `rayName` is a selected field, not the only filter.
 
-`cf-mitigated: challenge` means a challenge page of some type. The header's only documented value is `challenge`, for every challenge page type ([Detect a Challenge Page response](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)). Any other value is ignored. A block, a log, or a skip is taken from the firewall event, not from that header. A response with a `cf-ray` and neither an event nor `cf-mitigated: challenge` is `allow`. A response with no `cf-ray` is not correlated and the step is inconclusive.
+`cf-mitigated: challenge` means a challenge page of some type. The header's only documented value is `challenge`, for every challenge page type ([Detect a Challenge Page response](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)). Any other value is ignored. A block, a log, or a skip is taken from the firewall event, not from that header. A response with no `cf-ray` is not correlated and the step is inconclusive.
+
+A response that has a `cf-ray`, no firewall event before `--event-wait`, and no block or challenge on the HTTP response is `allow` only when the expectation and the offline verdict are both a plain `allow`. Log and skip are not visible on that response. The offline engine reports a matched skip as `allow`, and live mode still treats that step as a skip. If the expectation or the offline verdict is `log` or `skip`, the live outcome is inconclusive and the note is `no event observed`. It is not a pass and it is not a divergence. A late event then cannot look like a match or a disagreement.
 
 A firewall event action of `skip` is compared as `allow`. The offline engine reports a matched skip as `allow`. The report still shows the raw event. When one ray has several events, Firerunner keeps one, in this order: `block`, `managed_challenge`, `js_challenge`, `challenge`, `log`, `skip`, `allow`. Cloudflare does not document a single winner. Other event actions, including challenge-solved values, do not become a compared outcome. The step is inconclusive.
 
@@ -705,7 +707,7 @@ TODO: fixture timestamps and rate-limit periods are not replayed. Steps are sent
 
 TODO: `ip`, `country`, `asn`, `colo`, and `bot_score` are not sent. The edge sees the client that connects. The run warns when a case sets them. `CF-Connecting-IP` is not set from the fixture.
 
-TODO: security events are not guaranteed to be visible within `--event-wait`. The firewall-events tutorial does not state a propagation delay. A late `log` or `skip` looks like `allow`. The report warns once per run.
+TODO: security events are not guaranteed to be visible within `--event-wait`. The firewall-events tutorial does not state a propagation delay. A missing event is `allow` only when both sides already say `allow`. Log and skip stay inconclusive (`no event observed`) so a late event is not reported as a match or a divergence.
 
 TODO: `account_phases_propagate_to_zone` is still unchecked. Live mode refuses the run when it is true.
 
@@ -725,5 +727,5 @@ A case that sets `Host` to something other than `--hostname`, or that sets `Auth
 4. Tie break for equal `cloudflare_firewall_rule` priorities.
 5. Whether `requests_to_origin` should default to false in the simulator when the field is omitted. M1 counts every request either way, and warns when the flag is true, because the v1 request has no cache status. TODO: a later field can mark a request as not reaching the origin. The API default is not restated here because the parameters page describes plan-dependent dashboard behavior rather than one JSON default.
 6. Which firewall event wins when one ray has several. Live mode's order is documented under Live mode. It is not a Cloudflare rule.
-7. How long a firewall event takes to appear in `firewallEventsAdaptive`. Live mode waits `--event-wait` (default 20s) and then treats a ray with no event and no `cf-mitigated: challenge` as `allow`.
+7. How long a firewall event takes to appear in `firewallEventsAdaptive`. Live mode waits `--event-wait` (default 20s). A ray with no event and no block or challenge on the response is `allow` only when the expectation and the offline verdict are both plain `allow`. Log and skip are inconclusive.
 8. Whether a phase entry point created by the first PUT can be deleted. Restore writes an empty rules array instead.

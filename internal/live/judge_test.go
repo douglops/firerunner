@@ -78,6 +78,38 @@ func TestJudgeTable(t *testing.T) {
 			status: statusInconclusive,
 		},
 		{
+			name:   "default allow stays allow",
+			exp:    exp("allow", ""),
+			off:    off("allow", false),
+			obs:    observation{Action: "allow", Raw: "allow", Defaulted: true},
+			status: statusPass,
+		},
+		{
+			name:   "missing event expected log",
+			exp:    exp("log", ""),
+			off:    off("allow", false),
+			obs:    observation{Action: "allow", Raw: "allow", Defaulted: true},
+			status: statusInconclusive,
+		},
+		{
+			name:   "missing event offline log",
+			exp:    exp("allow", ""),
+			off:    off("log", false),
+			obs:    observation{Action: "allow", Raw: "allow", Defaulted: true},
+			status: statusInconclusive,
+		},
+		{
+			name: "missing event offline skip",
+			exp:  exp("allow", ""),
+			off: engine.StepResult{
+				Action: "allow",
+				Rule:   "skip-rest",
+				Events: []engine.Event{{Kind: "match", Rule: "skip-rest", Action: "skip"}},
+			},
+			obs:    observation{Action: "allow", Raw: "allow", Defaulted: true},
+			status: statusInconclusive,
+		},
+		{
 			name:   "ambiguous managed challenge",
 			exp:    exp("managed_challenge", ""),
 			off:    off("managed_challenge", false),
@@ -119,6 +151,14 @@ func TestJudgeTable(t *testing.T) {
 			}
 			if tc.name == "skip compares as allow" && got.Live != "skip (compared as allow)" {
 				t.Fatal(got.Live)
+			}
+			if strings.Contains(tc.name, "missing event") {
+				if got.Divergent || got.ExpectFail || got.Live != "inconclusive" {
+					t.Fatalf("%+v", got)
+				}
+				if len(got.Notes) != 1 || got.Notes[0] != "no event observed" {
+					t.Fatal(got.Notes)
+				}
 			}
 		})
 	}

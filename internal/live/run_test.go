@@ -309,6 +309,78 @@ func TestInconclusiveConfirmationAndChallenge(t *testing.T) {
 	}
 }
 
+func TestMissingEventDoesNotBecomeAllow(t *testing.T) {
+	t.Run("expected log", func(t *testing.T) {
+		w := newWorld(t)
+		rs := zoneRuleset(model.Rule{Ref: "log-all", Expression: "true", Action: "log"})
+		rep, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "log", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNoEvent(t, rep)
+	})
+	t.Run("offline log", func(t *testing.T) {
+		w := newWorld(t)
+		rs := zoneRuleset(model.Rule{Ref: "log-all", Expression: "true", Action: "log"})
+		rep, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "allow", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNoEvent(t, rep)
+	})
+	t.Run("offline skip", func(t *testing.T) {
+		w := newWorld(t)
+		rs := zoneRuleset(model.Rule{
+			Ref: "skip-rest", Expression: "true", Action: "skip",
+			ActionParameters: &model.ActionParameters{Ruleset: "current"},
+		})
+		rep, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "allow", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNoEvent(t, rep)
+	})
+	t.Run("plain allow", func(t *testing.T) {
+		w := newWorld(t)
+		rs := zoneRuleset(model.Rule{Ref: "block-admin", Expression: `http.request.uri.path eq "/admin"`, Action: "block"})
+		rep, err := w.run(t, rs, oneCase(rs.Metadata.Name, "https://shop.example.com/", "allow", ""))
+		if err != nil || !rep.OK() {
+			t.Fatalf("%v\n%s", err, Format(rep))
+		}
+		if rep.Cases[0].Steps[0].Live != "allow" || rep.Inconclusive != 0 {
+			t.Fatalf("%s", Format(rep))
+		}
+	})
+}
+
+func assertNoEvent(t *testing.T, rep Report) {
+	t.Helper()
+	if rep.Inconclusive != 1 || rep.Divergence != 0 || rep.Failed != 0 || rep.Cases[0].Divergent {
+		t.Fatalf("inconclusive %d failed %d divergence %d\n%s", rep.Inconclusive, rep.Failed, rep.Divergence, Format(rep))
+	}
+	step := rep.Cases[0].Steps[0]
+	if step.Live == "allow" || !containsNote(step.Notes, "no event observed") {
+		t.Fatalf("%+v", step)
+	}
+	var buf bytes.Buffer
+	if err := WriteJUnit(&buf, rep); err != nil {
+		t.Fatal(err)
+	}
+	got := buf.String()
+	if !strings.Contains(got, `type="inconclusive"`) || !strings.Contains(got, "no event observed") || strings.Contains(got, "divergence:") {
+		t.Fatal(got)
+	}
+}
+
+func containsNote(notes []string, want string) bool {
+	for _, note := range notes {
+		if note == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestSkipComparesAsAllow(t *testing.T) {
 	w := newWorld(t)
 	w.eventAction = "skip"

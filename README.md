@@ -164,7 +164,7 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 - `requests_to_origin: true` still counts every request. The test model has no cache status.
 - v1 YAML cannot set a response code. A counting expression that reads `http.response.code` does not mitigate the same step.
 - Legacy products named by a skip are recorded and not simulated.
-- Live mode does not deploy account entry points, does not replay fixture timestamps or rate-limit periods, and cannot set `ip`, country, ASN, colo, or bot score on the request the edge sees. A missing security event looks like `allow` after `--event-wait`. A phase entry point that did not exist is restored as an empty rules array. Those gaps are in [docs/DESIGN.md](docs/DESIGN.md#what-live-mode-does-not-decide).
+- Live mode does not deploy account entry points, does not replay fixture timestamps or rate-limit periods, and cannot set `ip`, country, ASN, colo, or bot score on the request the edge sees. If no security event arrives within `--event-wait` and the response shows no block or challenge, log and skip are inconclusive rather than `allow`. A plain allow on both sides can stay allow. A phase entry point that did not exist is restored as an empty rules array. Those gaps are in [docs/DESIGN.md](docs/DESIGN.md#what-live-mode-does-not-decide).
 
 ## Live mode
 
