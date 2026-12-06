@@ -19,3 +19,6 @@ coverage.out
 
 # Logs
 *.log
+
+# Written when live-mode restore fails. Contains zone rules, not a token.
+firerunner-snapshot-*.json

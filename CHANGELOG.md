@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Opt-in live mode on `firerunner test --live`. It deploys zone entry points to a zone you name, replays each test request, and reports the expected action, the offline verdict, and the live outcome. Divergence is separate from an expectation failure, including in JUnit. `--dry-run` prints the plan and sends nothing. The zone is snapshotted and restored, including after a failure or an interrupt. The token is `CLOUDFLARE_API_TOKEN` only. The GitHub Action stays offline. See [docs/DESIGN.md](docs/DESIGN.md#live-mode).
+
 ## v0.1.1
 
 ### Fixed

@@ -26,11 +26,11 @@ Terraform (HCL, M2) ───┘              ▲
 | Importer | M2 | `hashicorp/hcl/v2` only. No Terraform CLI, no Cloudflare API |
 | Analysis | M3 | Shadowing, overlap, over-broad skip. Each finding is proven or heuristic |
 | Reports | M4 | JUnit, SARIF, GitHub Action |
-| Live mode | M5 | Optional HTTP checks against an allowlisted zone. Specified below, not built |
+| Live mode | M5 | Opt-in deploy, replay, and compare against one named zone. `internal/live` |
 
 The binary is a single static Go executable. CI in M0 runs `go vet`, `go test`, and golangci-lint. The product GitHub Action is M4.
 
-Firerunner does not load dotenv files and does not read a Cloudflare token. Live mode, when it exists, will read a token from the process environment only after the guardrails below have passed.
+Firerunner does not load dotenv files. Offline commands do not read a Cloudflare token. `firerunner test --live` reads `CLOUDFLARE_API_TOKEN` only after the guardrails below have passed, and only when the run is not a dry run.
 
 ## Internal model
 
@@ -615,8 +615,8 @@ M3 labels every finding `proven` or `heuristic`. A heuristic is never reported a
 
 | Code | When |
 | --- | --- |
-| 0 | Validation succeeded, and every test case passed. Warnings may have been printed. `inconclusive` is not a pass |
-| 1 | A schema error, a semantic error, a failed test, an inconclusive test, or a lint finding the action is configured to fail on |
+| 0 | Validation succeeded, and every test case passed. Warnings may have been printed. `inconclusive` is not a pass. A live divergence is not a pass |
+| 1 | A schema error, a semantic error, a failed test, an inconclusive test, a live divergence, a live run that could not be restored, or a lint finding the action is configured to fail on |
 | 2 | Usage error, missing path, refused live-mode guardrail, or a command that is not implemented yet |
 
 M0 prints diagnostics to stderr and a one-line summary to stdout. M4 adds:
@@ -627,20 +627,89 @@ M0 prints diagnostics to stderr and a one-line summary to stdout. M4 adds:
 
 The M0 GitHub workflow only builds and tests the Go module.
 
-## Live mode guardrails
+## Live mode
 
-Not implemented. There is no flag. M5 may add HTTP checks against a zone the operator already controls. The design of that mode:
+`firerunner test` stays offline unless `--live` is set. Live mode deploys the document's zone entry points to one zone, replays each test request at a hostname on that zone, and compares three actions: the case expectation, the offline verdict, and the outcome Cloudflare reported. The point is to show where the offline engine diverges, including managed rulesets (stubs offline) and Rules-language fields the evaluator marks `unknown`.
 
-- Off unless `--live` is present. `--live` without the rest of the guardrails exits 2.
-- `--zone` is required and must match an entry in an allowlist file passed with `--allowlist`. The match is on zone id or zone hostname, both listed explicitly. A missing allowlist, an empty allowlist, or a zone that is not listed exits 2 before any socket opens.
-- The only network operation is HTTP to the allowlisted hostname. The tool does not call the Cloudflare API. A future read-only `--pull` of deployed rules is a separate flag, default off, with the same allowlist, and it is out of scope for the first live-mode PR.
-- Request URLs are rewritten to the allowlisted host. Any other host exits 2. Redirects are not followed.
-- `--dry-run` prints the requests and sends nothing. It is the default when `--live` is absent, which is another way of saying live stays off.
-- The runner caps requests per second and total requests. The defaults are conservative (on the order of one request per second and a few dozen requests) and are flags, so a sequence cannot be used to flood the zone.
-- The token, if `--pull` ever exists, comes from the process environment. The tool does not read a dotenv file and does not accept the token as a flag.
-- CI runs live mode only from `workflow_dispatch`, on a protected GitHub environment with required reviewers. Pull requests do not run it.
-- Every live request is logged: time, URL, method, and response status. Bodies of responses are not logged.
-- TODO: before anyone sets `account_phases_propagate_to_zone`, live mode must check an account `phases` skip against the zone phase. Until that check exists, the flag defaults to false.
+```sh
+firerunner test ruleset.yaml tests.yaml \
+  --live --dry-run \
+  --zone 0123456789abcdef0123456789abcdef \
+  --hostname waf-test.example.com \
+  --scope scope.yaml
+
+CLOUDFLARE_API_TOKEN=... firerunner test ruleset.yaml tests.yaml \
+  --live --confirm-live \
+  --zone 0123456789abcdef0123456789abcdef \
+  --hostname waf-test.example.com \
+  --scope scope.yaml
+```
+
+The scope file is not a `firerunner/v1` document. Hostnames are explicit. A wildcard, a port, or a hostname listed only on a different zone is refused.
+
+```yaml
+zones:
+  - id: "0123456789abcdef0123456789abcdef"
+    hostnames:
+      - waf-test.example.com
+```
+
+Zone entry points are written with `PUT /zones/{zone_id}/rulesets/phases/{phase}/entrypoint`, which creates the entry point when it is missing ([Update a zone entry point ruleset](https://developers.cloudflare.com/ruleset-engine/rulesets-api/update/)). That call replaces every rule in the phase, so the body is the document's zone rules for that phase and nothing else. A custom ruleset that has no Cloudflare id is created with `POST /zones/{zone_id}/rulesets` and deleted on restore. `ruleset_ref` is Firerunner-only and is not sent. An `execute` rule that already has a Cloudflare ruleset id is deployed as that execute rule, so the zone runs Cloudflare's managed ruleset. The stub catalog stays local.
+
+Each case URL is rewritten to `https://<hostname>`. The path and query are kept. The case's host is not used as a destination. `X-Firerunner-Id` is set on the request so an operator can find it in their own logs. The response's `cf-ray` is the join key. Events come from `firewallEventsAdaptive` on `POST https://api.cloudflare.com/client/v4/graphql`, using the query shape in [Querying Firewall Events](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-firewall-events/). The filter is the time window and `clientRequestPath`. Returned events are matched to the ray in the client. If that returns nothing, the query is repeated without the path filter and still matched by ray, because the dataset's path encoding is not specified. `rayName` is a selected field, not the only filter.
+
+`cf-mitigated: challenge` means a challenge page of some type. The header's only documented value is `challenge`, for every challenge page type ([Detect a Challenge Page response](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)). Any other value is ignored. A block, a log, or a skip is taken from the firewall event, not from that header. A response with a `cf-ray` and neither an event nor `cf-mitigated: challenge` is `allow`. A response with no `cf-ray` is not correlated and the step is inconclusive.
+
+A firewall event action of `skip` is compared as `allow`. The offline engine reports a matched skip as `allow`. The report still shows the raw event. When one ray has several events, Firerunner keeps one, in this order: `block`, `managed_challenge`, `js_challenge`, `challenge`, `log`, `skip`, `allow`. Cloudflare does not document a single winner. Other event actions, including challenge-solved values, do not become a compared outcome. The step is inconclusive.
+
+The expectation is compared with the live action. Offline versus live is a separate divergence. A case can fail its expectation, diverge, or both. The banners are `PASS`, `FAIL`, `DIVERGENCE`, `FAIL DIVERGENCE`, and `INCONCLUSIVE`. The summary line counts those exclusively, and `divergence flagged:` counts every case whose offline action differed from live, including failures. JUnit records `expected`, `offline`, `live`, and `divergence` properties. The failure type is `expectation`, `divergence`, or `inconclusive`. When a case has both an expectation miss and a divergence, the type is `expectation` and the body still contains the `divergence:` line.
+
+An offline step that was inconclusive, but whose best-effort action matches live, passes with a warning that live confirmed it. That is how a partial managed stub can be checked without treating `unknown` as a miss.
+
+### Safety
+
+Live mode is the only path that opens a socket, and only after every check below has passed. `validate`, `import`, `lint`, and `test` without `--live` do not call it. The GitHub Action has no live input. CI does not call a zone.
+
+- `--live` without `--zone`, `--hostname`, and `--scope` exits 2. `--confirm-live` is required for a run that sends traffic. `--dry-run` does not read the token and does not open a socket. It prints the API bodies and the rewritten requests.
+- The zone id and the hostname must appear together in the scope file. The zone id is 32 hex characters. The hostname is an explicit ASCII host, with no scheme, port, path, or wildcard. A zone id in the ruleset YAML is not used.
+- The token is `CLOUDFLARE_API_TOKEN`. It is not a flag, not a config field, and not read from a dotenv file. A file named `.env` is refused as a scope. The token is not written to stdout, stderr, JUnit, or the restore snapshot. API 401 and 403 responses are reported as authentication failures and their bodies are discarded. Any other error text is scrubbed of the token value.
+- The API client and the target client are separate. The token is attached only by the API transport, and only when the request host is the API host. The target client has no Authorization header. Both clients refuse any other host and do not follow redirects.
+- Test traffic defaults to 1 request per second and 40 requests total. `--rps` accepts 1 through 5. `--max-requests` accepts 1 through 100. A real run over the cap exits 2 before a socket opens. `--event-wait` defaults to 20s and accepts at most 60s. Event polls are not part of the hostname cap. They stop when the wait elapses.
+- Before any write, live mode reads the zone entry point for `http_request_firewall_custom`, `http_ratelimit`, `http_request_firewall_managed`, `http_request_sbfm`, and every phase it would write. A non-empty rules array refuses the run unless `--override-existing` is set. With that flag, phases this run writes are replaced and then restored. Phases it does not write are left in place and named in a warning. A missing entry point is an empty snapshot, not an error.
+- Restore runs on success, on failure, and on SIGINT or SIGTERM. The restore calls use a new context, so the cancellation that stopped the replay does not cancel the restore. Each restore has a 30 second budget. SIGKILL cannot restore. If a restore call fails, the snapshot is written to `firerunner-snapshot-<zone id>.json` (mode 0600) in the current directory. That file is gitignored. It holds the rules that were read, not the token.
+- Account entry points are not deployed. An enabled account rule exits 2. An account ruleset would apply to every zone on the account. `spec.skip.account_phases_propagate_to_zone: true` also exits 2, because this mode cannot check that flag. TODO: the flag stays false until a live check of an account `phases` skip against the zone exists.
+- Network-layer phases are not deployed. Legacy `allow` and `bypass` are not deployed. A rule with an unresolved value is not deployed. A phase with more than one zone entry point is not deployed. Cloudflare has one zone entry point per phase, and the lists are not merged.
+- The API base URL is `https://api.cloudflare.com/client/v4`. Tests in `internal/live` point the client at a loopback `httptest` server. An `http` base is accepted only for a loopback host. The CLI has no flag for the API base or the target base. Development and CI do not use a real token or a real zone.
+
+Token permissions, from the ruleset update page and the permissions reference: scope the token to the test zone. Zone WAF Write is the permission that page lists for WAF entry points (the permissions reference also lists Zone WAF Edit). GraphQL firewall events need analytics read access; the permissions reference lists Account Analytics Read and zone Analytics Read. Do not grant Account WAF Write or Account Rulesets Edit. Live mode does not call `/accounts/`.
+
+### Live mode guardrails
+
+These are the checks a run must pass together. A partial path that skips one of them is a bug.
+
+- Off unless `--live` is present. `--live` without the zone, hostname, and scope exits 2 before any socket opens.
+- The zone id and hostname must match one scope entry, both listed explicitly.
+- `--confirm-live` is required when `--dry-run` is absent. `--dry-run` sends nothing and does not read the token.
+- Request URLs are rewritten to the scoped hostname. A request whose host is anything else exits 2. Redirects are not followed.
+- The hostname request rate and the total are capped. The defaults are 1 per second and 40 requests.
+- The token comes from the process environment. There is no token flag and no dotenv load.
+- The zone's entry points are snapshotted and restored, including after a failure or an interrupt. A zone that already has rules is refused unless `--override-existing` is set.
+- Every live request is logged: time, method, URL, status, case name, and ray. Response bodies are not logged.
+- Pull requests and the composite Action do not run live mode.
+
+### What live mode does not decide
+
+TODO: a phase entry point that did not exist is restored by putting an empty rules array. The update operation creates the entry point, and the public ruleset docs used here do not describe deleting a phase entry point. The empty entry point can remain after a successful restore.
+
+TODO: fixture timestamps and rate-limit periods are not replayed. Steps are sent in order under `--rps`. A login sequence that trips on the 6th request offline can disagree live because the edge's window is not the fixture clock. The run warns when the ruleset has a rate-limit rule or the case is a sequence.
+
+TODO: `ip`, `country`, `asn`, `colo`, and `bot_score` are not sent. The edge sees the client that connects. The run warns when a case sets them. `CF-Connecting-IP` is not set from the fixture.
+
+TODO: security events are not guaranteed to be visible within `--event-wait`. The firewall-events tutorial does not state a propagation delay. A late `log` or `skip` looks like `allow`. The report warns once per run.
+
+TODO: `account_phases_propagate_to_zone` is still unchecked. Live mode refuses the run when it is true.
+
+A case that sets `Host` to something other than `--hostname`, or that sets `Authorization`, is refused before a request is built. The Go client's default User-Agent is not sent. An omitted User-Agent is an empty header, which the offline engine treats as `http.user_agent` `""`.
 
 ## Resolved decisions
 
@@ -655,3 +724,6 @@ Not implemented. There is no flag. M5 may add HTTP checks against a zone the ope
 3. Order of `http_response_cache_settings`, and whether `http_request_snippets` and `http_request_cloud_connector` are accepted by the provider version you pin.
 4. Tie break for equal `cloudflare_firewall_rule` priorities.
 5. Whether `requests_to_origin` should default to false in the simulator when the field is omitted. M1 counts every request either way, and warns when the flag is true, because the v1 request has no cache status. TODO: a later field can mark a request as not reaching the origin. The API default is not restated here because the parameters page describes plan-dependent dashboard behavior rather than one JSON default.
+6. Which firewall event wins when one ray has several. Live mode's order is documented under Live mode. It is not a Cloudflare rule.
+7. How long a firewall event takes to appear in `firewallEventsAdaptive`. Live mode waits `--event-wait` (default 20s) and then treats a ray with no event and no `cf-mitigated: challenge` as `allow`.
+8. Whether a phase entry point created by the first PUT can be deleted. Restore writes an empty rules array instead.

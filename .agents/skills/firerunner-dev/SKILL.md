@@ -7,7 +7,7 @@ description: Build, test, vet, lint, fuzz, regenerate the firerunner/v1 schema, 
 
 Go 1.26.11 or newer. The module is `github.com/douglops/firerunner`. CI in `.github/workflows/ci.yml` uses that Go version.
 
-Stay offline. Do not add a network call, a token flag, or a dotenv load. See the `waf-safety` skill.
+Offline commands stay offline. Do not add a network call, a token flag, or a dotenv load outside `internal/live`. Live-mode tests must use `httptest` and must not call a real zone. See the `waf-safety` skill.
 
 ## Commands
 

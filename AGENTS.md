@@ -1,12 +1,12 @@
 # Agent guide
 
-Firerunner is an offline Go CLI. It loads stacked Cloudflare WAF configuration (custom rules, rate limiting, managed rulesets, skip rules) from `firerunner/v1` YAML or Terraform HCL and reports what a request sequence would do. It does not call the Cloudflare API.
+Firerunner is a Go CLI for stacked Cloudflare WAF configuration. It loads custom rules, rate limiting, managed rulesets, and skip rules from `firerunner/v1` YAML or Terraform HCL and reports what a request sequence would do. Offline commands do not call the Cloudflare API. `firerunner test --live` is opt-in and deploys only to a zone named on the command line and listed in a scope file.
 
 ## Hard rules
 
 - Never commit secrets. `.env` is gitignored. `.env.example` is the only dotenv file in git, and its values stay empty.
-- Default to offline evaluation. `validate`, `test`, `import`, and `lint` do not open a socket.
-- Never send live traffic to or modify any Cloudflare zone unless the owner explicitly names and authorizes it in writing.
+- Default to offline evaluation. `validate`, `test` without `--live`, `import`, and `lint` do not open a socket. The GitHub Action has no live-mode input.
+- Never send live traffic to or modify any Cloudflare zone unless the owner explicitly names and authorizes it in writing. Tests use a fake API and `shop.example.com`. Do not put a real token or a real zone id in the repo.
 - Never test third-party or employer domains. Fixtures use `shop.example.com` and public documentation ids.
 - Prefer pull requests over direct pushes. Keep branches clean: the owner uses GitButler (`but`) locally. Do not rebase, amend, or force-push a branch that has already been pushed.
 - Stacked pull requests cannot be merged through the plain REST merge endpoint (`POST /repos/{owner}/{repo}/pulls/{pull_number}/merge` returns 403). Use the async merge endpoint or the GitHub UI.
@@ -16,7 +16,7 @@ Read these sections of the design before changing evaluation:
 
 - [Engine semantics](docs/DESIGN.md#engine-semantics) (`unknown`, the grammar, RE2 versus the Rust regex crate, inclusive ranges)
 - [What the runner decides](docs/DESIGN.md#what-the-runner-decides) (Unix-epoch window alignment, mitigation-timeout boundary, managed-ruleset order, `requests_to_origin`)
-- [Live mode guardrails](docs/DESIGN.md#live-mode-guardrails) (not implemented; `account_phases_propagate_to_zone` still needs a live check)
+- [Live mode](docs/DESIGN.md#live-mode) and [Live mode guardrails](docs/DESIGN.md#live-mode-guardrails). `account_phases_propagate_to_zone` is still unchecked; live mode refuses the run when it is true.
 - [Open questions](docs/DESIGN.md#open-questions)
 
 ## Architecture
@@ -30,12 +30,13 @@ Read these sections of the design before changing evaluation:
 | `internal/model` | `firerunner/v1` types, cross-field checks, schema reflection. `APIVersion` is `firerunner/v1`. |
 | `internal/rules` | Pure-Go Rules language parser and tri-state evaluator. No cgo, no wirefilter. |
 | `internal/engine` | Phase walk, rate-limit replay, managed stubs, JUnit. |
+| `internal/live` | Opt-in live mode. Scope file, snapshot and restore, deploy, replay, compare. Tests use `httptest` only. |
 | `internal/lint` | Unreachable, shadowed, overlapping, and over-broad checks. SARIF. Each finding is `proven` or `heuristic`. |
 | `internal/tfimport` | HCL import via `hashicorp/hcl/v2` only. No Terraform CLI and no Cloudflare API. |
 | `schema/` | Generated JSON Schema, embedded for the loader. |
 | `examples/` | Normative shop ruleset and tests. |
 | `testdata/` | Invalid documents, Terraform fixtures, golden CLI output, SARIF schema. |
-| `action.yml` | Composite Action. Builds from the checkout. No live-mode input. |
+| `action.yml` | Composite Action. Builds from the checkout. No live-mode input. Live mode is not wired here. |
 | `.goreleaser.yaml` | Release archives. Published by `.github/workflows/release.yml` on `v*` tags. |
 
 Phase order, skip scope, and override precedence are specified in [docs/DESIGN.md](docs/DESIGN.md) and [docs/SCHEMA.md](docs/SCHEMA.md). The roadmap's milestone checklists are in [docs/ROADMAP.md](docs/ROADMAP.md).

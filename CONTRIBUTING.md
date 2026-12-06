@@ -1,6 +1,6 @@
 # Contributing
 
-Firerunner is offline. A change must not call the Cloudflare API, read a dotenv file, or accept a token as a flag.
+Offline commands must not call the Cloudflare API, read a dotenv file, or accept a token as a flag. Live mode is the `internal/live` package behind `firerunner test --live`. Its tests use a fake API and a fake target. Do not point them at a real zone, and do not commit a token.
 
 ## Setup
 

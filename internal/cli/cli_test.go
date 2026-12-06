@@ -242,6 +242,59 @@ func TestImportCommand(t *testing.T) {
 	}
 }
 
+func TestLiveGuardrails(t *testing.T) {
+	examples := filepath.Join(root(t), "examples")
+	code, _, stderr := exec(t, "test", examples, "--zone", "0123456789abcdef0123456789abcdef")
+	if code != 2 || !strings.Contains(stderr, "require --live") {
+		t.Fatalf("zone without live: %d\n%s", code, stderr)
+	}
+	code, _, stderr = exec(t, "test", examples, "--live")
+	if code != 2 || !strings.Contains(stderr, "scope") {
+		t.Fatalf("live without scope: %d\n%s", code, stderr)
+	}
+	scope := filepath.Join(t.TempDir(), "scope.yaml")
+	body := "zones:\n  - id: \"0123456789abcdef0123456789abcdef\"\n    hostnames:\n      - shop.example.com\n"
+	if err := os.WriteFile(scope, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLOUDFLARE_API_TOKEN", "super-secret-token-value")
+	code, stdout, stderr := exec(t, "test", examples, "--live", "--dry-run",
+		"--zone", "0123456789abcdef0123456789abcdef",
+		"--hostname", "shop.example.com",
+		"--scope", scope)
+	if code != 0 {
+		t.Fatalf("dry-run %d\n%s\n%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"dry-run: no request will be sent", "token: not read", "http_request_firewall_managed", "https://shop.example.com/"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("missing %q\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "super-secret-token-value") || strings.Contains(stderr, "super-secret-token-value") {
+		t.Fatal("token appeared in dry-run output")
+	}
+	code, _, stderr = exec(t, "test", examples, "--live",
+		"--zone", "0123456789abcdef0123456789abcdef",
+		"--hostname", "shop.example.com",
+		"--scope", scope)
+	if code != 2 || !strings.Contains(stderr, "confirm-live") {
+		t.Fatalf("missing confirm %d\n%s", code, stderr)
+	}
+}
+
+func TestActionAndCIStayOffline(t *testing.T) {
+	for _, rel := range []string{"action.yml", ".github/workflows/ci.yml", ".github/workflows/action.yml", ".github/workflows/release.yml"} {
+		raw, err := os.ReadFile(filepath.Join(root(t), rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		if strings.Contains(text, "--live") || strings.Contains(text, "CLOUDFLARE_API_TOKEN") || strings.Contains(text, "confirm-live") {
+			t.Fatalf("%s mentions live mode", rel)
+		}
+	}
+}
+
 func TestExamplesGolden(t *testing.T) {
 	examples := filepath.Join(root(t), "examples")
 	code, stdout, stderr := exec(t, "test", examples)

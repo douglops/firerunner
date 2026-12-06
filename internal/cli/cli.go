@@ -62,7 +62,7 @@ func NewRoot() *cobra.Command {
 		Short: "Offline tests for stacked Cloudflare WAF configuration",
 		Long: `Firerunner evaluates stacked Cloudflare WAF configuration offline.
 
-It reads firerunner/v1 YAML and Terraform HCL, walks Cloudflare's phase order, and tells you what a request would do. It does not call the Cloudflare API, read a dotenv file, or take a token.
+It reads firerunner/v1 YAML and Terraform HCL, walks Cloudflare's phase order, and tells you what a request would do. It does not call the Cloudflare API, read a dotenv file, or take a token unless you opt in with firerunner test --live. Live mode stays off without --confirm-live, a zone id, a hostname, and a scope file.
 
   firerunner validate examples
   firerunner test examples
