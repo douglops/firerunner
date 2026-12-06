@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/nullniverse/firerunner/internal/rules"
+	"github.com/douglops/firerunner/internal/rules"
 )
 
 // ValidateBundle checks rulesets and the test suites that reference them.

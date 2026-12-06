@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/internal/rules"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/rules"
 )
 
 // Label is proven or heuristic.

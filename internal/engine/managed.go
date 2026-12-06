@@ -1,7 +1,7 @@
 package engine
 
 import (
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func (w *walker) execute(rule model.Rule) {

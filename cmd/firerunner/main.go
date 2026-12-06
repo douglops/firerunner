@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/nullniverse/firerunner/internal/cli"
+	"github.com/douglops/firerunner/internal/cli"
 )
 
 func main() {

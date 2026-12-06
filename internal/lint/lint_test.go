@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nullniverse/firerunner/internal/load"
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/load"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func TestSkipTrueIsProvenAndHealthzIsNot(t *testing.T) {

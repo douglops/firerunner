@@ -5,7 +5,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/model"
 	"github.com/zclconf/go-cty/cty"
 )
 

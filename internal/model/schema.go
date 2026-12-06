@@ -26,7 +26,7 @@ func Schema() *jsonschema.Schema {
 	delete(defs, "schemaCatalog")
 	return &jsonschema.Schema{
 		Version: jsonschema.Version,
-		ID:      "https://github.com/nullniverse/firerunner/schema/firerunner-v1.schema.json",
+		ID:      "https://github.com/douglops/firerunner/schema/firerunner-v1.schema.json",
 		Title:   "Firerunner document",
 		Description: "Firerunner v1 configuration. Generated from internal/model. " +
 			"Do not edit schema/firerunner-v1.schema.json by hand; run make schema.",

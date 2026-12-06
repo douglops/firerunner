@@ -1,7 +1,7 @@
 package load
 
 import (
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/model"
 	"gopkg.in/yaml.v3"
 )
 

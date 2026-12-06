@@ -5,7 +5,7 @@ description: Build, test, vet, lint, fuzz, regenerate the firerunner/v1 schema, 
 
 # Firerunner development
 
-Go 1.26.11 or newer. The module is `github.com/nullniverse/firerunner`. CI in `.github/workflows/ci.yml` uses that Go version.
+Go 1.26.11 or newer. The module is `github.com/douglops/firerunner`. CI in `.github/workflows/ci.yml` uses that Go version.
 
 Stay offline. Do not add a network call, a token flag, or a dotenv load. See the `waf-safety` skill.
 

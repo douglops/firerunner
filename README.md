@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="License: Apache-2.0"></a>
-  <a href="https://github.com/nullniverse/firerunner/actions/workflows/ci.yml"><img src="https://github.com/nullniverse/firerunner/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/douglops/firerunner/actions/workflows/ci.yml"><img src="https://github.com/douglops/firerunner/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 # Firerunner
@@ -149,7 +149,7 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: nullniverse/firerunner@v0.1.0
+- uses: douglops/firerunner@v0.1.0
   with:
     command: test
     paths: examples
@@ -188,4 +188,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CODE_OF_CON
 
 ## License
 
-Firerunner is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2024-2026 Doug Oliveira (nullniverse). Attribution for this project and its third-party modules is in [NOTICE](NOTICE).
+Firerunner is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2024-2026 Doug Oliveira (douglops). Attribution for this project and its third-party modules is in [NOTICE](NOTICE).

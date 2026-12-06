@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/internal/rules"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/rules"
 )
 
 type counters struct {

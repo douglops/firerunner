@@ -7,15 +7,15 @@ description: Cut a tagged firerunner release with GoReleaser. Use only when the 
 
 Do not create a tag or a GitHub Release unless the owner asked for that release. Do not change repository visibility. Do not force-push a tag.
 
-The release is Apache-2.0, copyright 2024-2026 Doug Oliveira (nullniverse). `LICENSE` and `NOTICE` are packed into the archives.
+The release is Apache-2.0, copyright 2024-2026 Doug Oliveira (douglops). `LICENSE` and `NOTICE` are packed into the archives.
 
 ## What publishes
 
-`.goreleaser.yaml` builds `./cmd/firerunner` with `CGO_ENABLED=0` and `-trimpath` for linux, darwin, and windows on amd64 and arm64. Archives are tar.gz, and zip on Windows. The version ldflag is `github.com/nullniverse/firerunner/internal/cli.Version`. Each archive gets an SBOM (`sboms.artifacts: archive`, default `syft` command). `checksums.txt` covers the artifacts. GoReleaser's generated changelog is disabled; release notes point at `CHANGELOG.md`.
+`.goreleaser.yaml` builds `./cmd/firerunner` with `CGO_ENABLED=0` and `-trimpath` for linux, darwin, and windows on amd64 and arm64. Archives are tar.gz, and zip on Windows. The version ldflag is `github.com/douglops/firerunner/internal/cli.Version`. Each archive gets an SBOM (`sboms.artifacts: archive`, default `syft` command). `checksums.txt` covers the artifacts. GoReleaser's generated changelog is disabled; release notes point at `CHANGELOG.md`.
 
 `.github/workflows/release.yml` runs on a push of a `v*` tag. Its only permission is `contents: write`. Actions are pinned by commit SHA. The workflow installs Syft v1.57.2 and runs GoReleaser v2.20.5 (`goreleaser release --clean`) with `GITHUB_TOKEN`.
 
-The README usage example for the composite Action is `nullniverse/firerunner@v0.1.0`. The Action builds from that tag. It does not download the GoReleaser archive. This workflow does not move a floating `@v0` tag. Do not document `@v0` until that tag exists.
+The README usage example for the composite Action is `douglops/firerunner@v0.1.0`. The Action builds from that tag. It does not download the GoReleaser archive. This workflow does not move a floating `@v0` tag. Do not document `@v0` until that tag exists.
 
 ## Before the tag
 

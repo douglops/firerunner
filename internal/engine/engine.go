@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/internal/rules"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/rules"
 )
 
 // syntheticColo is the single colo used when a request omits colo.

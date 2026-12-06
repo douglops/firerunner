@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func main() {

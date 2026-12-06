@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nullniverse/firerunner/internal/load"
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/load"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func TestShopGolden(t *testing.T) {

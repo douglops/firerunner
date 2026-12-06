@@ -14,8 +14,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/schema"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/schema"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -23,7 +23,7 @@ import (
 )
 
 // SchemaURL is the canonical id of the published JSON Schema.
-const SchemaURL = "https://github.com/nullniverse/firerunner/schema/firerunner-v1.schema.json"
+const SchemaURL = "https://github.com/douglops/firerunner/schema/firerunner-v1.schema.json"
 
 // Result is the outcome of validating one or more paths.
 type Result struct {

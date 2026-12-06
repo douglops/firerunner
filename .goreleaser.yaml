@@ -1,4 +1,4 @@
-# Copyright 2024-2026 Doug Oliveira (nullniverse)
+# Copyright 2024-2026 Doug Oliveira (douglops)
 # SPDX-License-Identifier: Apache-2.0
 #
 # .github/workflows/release.yml publishes a GitHub Release on v* tags.
@@ -23,7 +23,7 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/nullniverse/firerunner/internal/cli.Version={{ .Version }}
+      - -X github.com/douglops/firerunner/internal/cli.Version={{ .Version }}
 
 archives:
   - formats: [tar.gz]
@@ -48,13 +48,13 @@ changelog:
 
 release:
   github:
-    owner: nullniverse
+    owner: douglops
     name: firerunner
   header: |
     ## Firerunner {{ .Tag }}
 
-    Copyright 2024-2026 Doug Oliveira (nullniverse). Licensed under the Apache License, Version 2.0.
+    Copyright 2024-2026 Doug Oliveira (douglops). Licensed under the Apache License, Version 2.0.
 
-    Notes are in [CHANGELOG.md](https://github.com/nullniverse/firerunner/blob/{{ .Tag }}/CHANGELOG.md).
+    Notes are in [CHANGELOG.md](https://github.com/douglops/firerunner/blob/{{ .Tag }}/CHANGELOG.md).
   footer: |
     Firerunner evaluates configuration offline. It does not call the Cloudflare API.

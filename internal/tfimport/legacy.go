@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func decodeFirewall(path string, src []byte, block *hclsyntax.Block, filters map[string]*bag) (resource, []model.Diagnostic) {

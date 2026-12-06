@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func TestDesignEmbedsExamples(t *testing.T) {

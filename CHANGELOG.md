@@ -35,6 +35,6 @@ First public release. Offline evaluation of stacked Cloudflare WAF configuration
 ### Distribution
 
 - GoReleaser publishes linux, darwin, and windows archives for amd64 and arm64, plus `checksums.txt` and an SBOM per archive, from `.github/workflows/release.yml` when a `v*` tag is pushed.
-- Apache License, Version 2.0. Copyright 2024-2026 Doug Oliveira (nullniverse).
+- Apache License, Version 2.0. Copyright 2024-2026 Doug Oliveira (douglops).
 
 Work merged for this release: #1, #2, #3, #4, #6, #7, #8, #9, #10, #11, #12, #14, #15, and #16.

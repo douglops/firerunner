@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nullniverse/firerunner/internal/engine"
-	"github.com/nullniverse/firerunner/internal/load"
-	"github.com/nullniverse/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/engine"
+	"github.com/douglops/firerunner/internal/load"
+	"github.com/douglops/firerunner/internal/model"
 )
 
 func TestShopV4AndV5MatchYAML(t *testing.T) {

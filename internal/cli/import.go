@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/internal/tfimport"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/tfimport"
 	"github.com/spf13/cobra"
 )
 

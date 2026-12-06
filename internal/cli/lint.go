@@ -5,10 +5,10 @@ import (
 	"io"
 	"strings"
 
-	"github.com/nullniverse/firerunner/internal/lint"
-	"github.com/nullniverse/firerunner/internal/load"
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/internal/tfimport"
+	"github.com/douglops/firerunner/internal/lint"
+	"github.com/douglops/firerunner/internal/load"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/tfimport"
 	"github.com/spf13/cobra"
 )
 

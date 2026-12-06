@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nullniverse/firerunner/internal/engine"
-	"github.com/nullniverse/firerunner/internal/load"
-	"github.com/nullniverse/firerunner/internal/model"
-	"github.com/nullniverse/firerunner/internal/tfimport"
+	"github.com/douglops/firerunner/internal/engine"
+	"github.com/douglops/firerunner/internal/load"
+	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/tfimport"
 	"github.com/spf13/cobra"
 )
 
