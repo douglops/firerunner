@@ -209,7 +209,12 @@ func buildDeployment(rs *model.Ruleset, suites []*model.TestSuite, hostname, tar
 		if suite.Spec.Ruleset != rs.Metadata.Name {
 			return nil, usagef("suite %s references ruleset %s, not %s", suite.Metadata.Name, suite.Spec.Ruleset, rs.Metadata.Name)
 		}
+		var skipped int
 		for _, cs := range suite.Spec.Cases {
+			if cs.Skip {
+				skipped++
+				continue
+			}
 			steps := plannedSteps(cs)
 			if len(cs.Sequence) > 0 {
 				sequence = true
@@ -239,6 +244,9 @@ func buildDeployment(rs *model.Ruleset, suites []*model.TestSuite, hostname, tar
 					Expect:      st.exp,
 				})
 			}
+		}
+		if skipped > 0 {
+			dep.Notes = append(dep.Notes, fmt.Sprintf("%d skipped cases are not sent", skipped))
 		}
 	}
 	if len(dep.Requests) == 0 {

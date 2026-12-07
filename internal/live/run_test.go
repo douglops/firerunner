@@ -800,6 +800,41 @@ func (w *world) serveGraphQL(rw http.ResponseWriter, body []byte) {
 	})
 }
 
+func TestLiveDoesNotSendSkippedCases(t *testing.T) {
+	w := newWorld(t)
+	w.eventAction = "block"
+	w.eventRule = "00000000000000000000000000000001"
+	rs := zoneRuleset(model.Rule{
+		Ref: "block-admin", Expression: `http.request.uri.path eq "/admin"`, Action: "block",
+	})
+	suite := oneCase(rs.Metadata.Name, "https://shop.example.com/admin", "block", "block-admin")
+	suite.Spec.Cases = append(suite.Spec.Cases, model.Case{
+		Name:       "todo",
+		Skip:       true,
+		SkipReason: "TODO: cannot synthesize",
+		Request:    &model.Request{Method: "GET", URL: "https://shop.example.com/secret"},
+		Expect:     &model.Expectation{Action: "block", Rule: "block-admin"},
+	})
+	rep, err := w.run(t, rs, suite)
+	if err != nil || !rep.OK() || rep.Skipped != 1 {
+		t.Fatalf("err %v skipped %d\n%s", err, rep.Skipped, Format(rep))
+	}
+	if len(w.edgeReqs) != 1 || w.edgeReqs[0].path != "/admin" {
+		t.Fatalf("%+v", w.edgeReqs)
+	}
+	text := Format(rep)
+	if !strings.Contains(text, "SKIP  todo") || !strings.Contains(text, "1 skipped") {
+		t.Fatal(text)
+	}
+	var buf bytes.Buffer
+	if err := WriteJUnit(&buf, rep); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "<skipped") {
+		t.Fatal(buf.String())
+	}
+}
+
 func (w *world) serveEdge(rw http.ResponseWriter, r *http.Request) {
 	if w.failOnCall {
 		w.t.Errorf("target was called")

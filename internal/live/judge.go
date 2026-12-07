@@ -153,4 +153,5 @@ const (
 	statusFail         = "fail"
 	statusInconclusive = "inconclusive"
 	statusDivergence   = "divergence"
+	statusSkip         = "skip"
 )

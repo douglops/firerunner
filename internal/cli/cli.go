@@ -69,6 +69,7 @@ It reads firerunner/v1 YAML and Terraform HCL, walks Cloudflare's phase order, a
   firerunner lint examples
   firerunner import --zone shop.example.com rules.tf
   firerunner init .
+  firerunner init --from ruleset.yaml .
 
 Exit codes: 0 success, 1 a failed or inconclusive test, a lint finding, or a schema error, 2 usage.`,
 		SilenceUsage:      true,

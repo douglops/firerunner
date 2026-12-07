@@ -25,7 +25,7 @@ Read these sections of the design before changing evaluation:
 | --- | --- |
 | `cmd/firerunner` | Process entry. Calls `internal/cli.Main`. |
 | `cmd/gen-schema` | Writes `schema/firerunner-v1.schema.json` from the Go types. |
-| `internal/cli` | Cobra commands: `validate`, `test`, `import`, `lint`, `init`, `version`. Exit codes 0, 1, and 2. |
+| `internal/cli` | Cobra commands: `validate`, `test`, `import`, `lint`, `init`, `version`. `init` scaffolds a project or drafts tests. Exit codes 0, 1, and 2. |
 | `internal/load` | YAML load, JSON Schema validation, source positions. Refuses `.env`. |
 | `internal/model` | `firerunner/v1` types, cross-field checks, schema reflection. `APIVersion` is `firerunner/v1`. |
 | `internal/rules` | Pure-Go Rules language parser and tri-state evaluator. No cgo, no wirefilter. |

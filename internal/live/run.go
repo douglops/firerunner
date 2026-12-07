@@ -48,13 +48,15 @@ type Options struct {
 	snapshotDir string
 }
 
-// CaseResult is one live case. Status is pass, fail, inconclusive, or
-// divergence. Divergent is set when any step's offline action differs from
-// the live action, including when the case also failed its expectation.
+// CaseResult is one live case. Status is pass, fail, inconclusive,
+// divergence, or skip. Divergent is set when any step's offline action
+// differs from the live action, including when the case also failed its
+// expectation. Skip means the case was marked skip and no request was sent.
 type CaseResult struct {
 	Name      string
 	Suite     string
 	Status    string
+	Detail    string
 	Divergent bool
 	Steps     []StepView
 	Warnings  []string
@@ -80,6 +82,7 @@ type Report struct {
 	Inconclusive    int
 	Divergence      int
 	DivergenceFlags int
+	Skipped         int
 	Warnings        []string
 }
 
@@ -533,6 +536,16 @@ func (r *runner) replay(ctx context.Context) (Report, error) {
 			}
 			off := offline.Cases[caseIndex]
 			caseIndex++
+			if cs.Skip {
+				rep.Cases = append(rep.Cases, CaseResult{
+					Name:    cs.Name,
+					Suite:   suite.Metadata.Name,
+					Status:  statusSkip,
+					Detail:  cs.SkipReason,
+					Offline: off,
+				})
+				continue
+			}
 			steps := plannedSteps(cs)
 			views := make([]stepJudgment, 0, len(steps))
 			stepViews := make([]StepView, 0, len(steps))
@@ -567,6 +580,8 @@ func (r *runner) replay(ctx context.Context) (Report, error) {
 			rep.Inconclusive++
 		case statusDivergence:
 			rep.Divergence++
+		case statusSkip:
+			rep.Skipped++
 		}
 		if cs.Divergent {
 			rep.DivergenceFlags++

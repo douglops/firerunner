@@ -222,6 +222,7 @@ managed_rulesets:
 | --- | --- | --- |
 | `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same `validate` run |
 | `spec.cases[].name` | yes | Unique in the suite |
+| `spec.cases[].skip` | no | When true, the runner records the case and does not evaluate it. `skip_reason` is the note `init` fills with a TODO |
 | `request` or `sequence` | exactly one | A single request, or timestamped steps |
 | `expect` | yes on a single request and on every step | The outcome |
 | `sequence[].at` | yes | RFC3339. A later step must not go backwards. Equal timestamps keep document order |
@@ -626,6 +627,38 @@ M0 prints diagnostics to stderr and a one-line summary to stdout. M4 adds:
 - a composite GitHub Action that runs the binary, uploads both reports, and does not accept a live-mode input
 
 The M0 GitHub workflow only builds and tests the Go module.
+
+## Init
+
+`firerunner init` writes a directory a new user can test offline in one command. With no `--from`, that directory contains:
+
+- `ruleset.yaml`, a commented custom rule, a skip of the current ruleset, and a login rate limit. `--free-plan` sets `period: 10`. The default period is 60.
+- `tests.yaml`, cases that `firerunner test` passes, including a rate-limit sequence. The comparison is the engine's strict greater-than, so a threshold of 2 trips on the 3rd request.
+- `scope.yaml`, a live-mode allowlist using the documentation zone id from the README. It is not a `firerunner/v1` document. The loader skips the filenames `scope.yaml` and `scope.yml`.
+- `.github/workflows/firerunner.yml`, the composite Action pinned at `douglops/firerunner@v0.1.1`. The Action has no live input, so the workflow cannot send traffic. A comment shows `CLOUDFLARE_API_TOKEN` only as `${{ secrets.CLOUDFLARE_API_TOKEN }}`. The file does not set that variable.
+
+`--force` is required to overwrite any of those files. The command does not read or write a token.
+
+`firerunner init --from` loads a ruleset or Terraform (including a cf-terraforming HCL export) through the existing loader and importer. It does not guess a value the importer marked `unknown`. For each rule it tries to build a request from the expression fields the engine can set: method, path, query, host, user agent, headers, `ip.src`, country, ASN, colo, bot score, and body. The matching case expects that rule's action and ref. `skip` is expected as `allow`, which is the outcome the engine reports. A rate-limit rule with `requests_per_period` becomes a sequence inside one fixed window; the last step is the one that exceeds the threshold. Sequences longer than 16 steps are not generated.
+
+A near miss is emitted when a different request makes that rule's expression false and the engine result is conclusive. When no request can be built, or every candidate is inconclusive (a partial managed catalog, a counting expression that reads the response, `score_per_period`), the case is written with `skip: true` and `skip_reason` starting with `TODO`. The placeholder request is not a claim that it matches. Removing `skip` without editing the request is expected to fail.
+
+`--zone` and `--name` apply when init writes `ruleset.yaml`. They are not applied when the source is already inside the destination, because `firerunner test` on that directory reloads the original files. A directory that imports two copies of the same rules (provider v4 and v5 fixtures together) fails with duplicate refs and writes nothing.
+
+## Free plan
+
+A live deploy to a Cloudflare Free zone refused four things. Firerunner records those refusals and does not treat them as a complete plan matrix:
+
+| Refusal | Check |
+| --- | --- |
+| `log` action | The rule action, or an override action, is `log` |
+| `cf.bot_management.score` | The rule expression or counting expression reads that field. A string literal that merely contains the text is not a read |
+| rate-limit `period` other than 10 | `ratelimit.period` is set and is not 10 |
+| Managed ruleset `efb7b8c949ac4650a09736fc376e9aee` | An `execute` rule's id, or a `skip` / `bypass` rule's `rulesets` or `rules` map, names that ruleset |
+
+`firerunner validate --plan free` prints these as warnings and still exits 0 when nothing else failed. `firerunner lint --plan free` reports the same checks as heuristic findings, so a finding still exits 1. The ids are `free-log-action`, `free-bot-score`, `free-rate-period`, and `free-managed-ruleset`. Other plan names are a usage error. `--plan` is off unless it is set.
+
+`firerunner init --free-plan` writes a starter whose rules avoid the four refusals. Combined with `--from`, it does not rewrite the imported rules; it prints the same warnings and points at `lint --plan free`.
 
 ## Live mode
 

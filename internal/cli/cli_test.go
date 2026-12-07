@@ -181,7 +181,7 @@ func TestVersionInitAndColor(t *testing.T) {
 		t.Fatalf("init %d\n%s\n%s", code, stdout, stderr)
 	}
 	code, stdout, stderr = exec(t, "test", dir)
-	if code != 0 || !strings.Contains(stdout, "2 passed, 0 failed, 0 inconclusive") {
+	if code != 0 || !strings.Contains(stdout, "5 passed, 0 failed, 0 inconclusive") {
 		t.Fatalf("starter test %d\n%s\n%s", code, stdout, stderr)
 	}
 	code, _, stderr = exec(t, "init", dir)
@@ -388,6 +388,84 @@ func TestLintExamplesRuns(t *testing.T) {
 	}
 	if strings.Contains(stdout, "skip-healthz") && strings.Contains(stdout, "overbroad") {
 		t.Fatalf("skip-healthz was flagged over-broad:\n%s", stdout)
+	}
+}
+
+func TestInitFreePlanFromAndPlanFlag(t *testing.T) {
+	dir := t.TempDir()
+	code, stdout, stderr := exec(t, "init", "--free-plan", dir)
+	if code != 0 {
+		t.Fatalf("free init %d\n%s\n%s", code, stdout, stderr)
+	}
+	rules, err := os.ReadFile(filepath.Join(dir, "ruleset.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rules), "period: 10") || strings.Contains(string(rules), "period: 60") {
+		t.Fatalf("ruleset:\n%s", rules)
+	}
+	code, stdout, stderr = exec(t, "test", dir)
+	if code != 0 || !strings.Contains(stdout, "5 passed") {
+		t.Fatalf("free test %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = exec(t, "lint", "--plan", "free", dir)
+	if code != 0 || !strings.Contains(stdout, "no findings") {
+		t.Fatalf("free lint %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, _, stderr = exec(t, "lint", "--plan", "pro", dir)
+	if code != 2 || !strings.Contains(stderr, "--plan must be free") {
+		t.Fatalf("bad plan %d\n%s", code, stderr)
+	}
+
+	from := t.TempDir()
+	code, stdout, stderr = exec(t, "init", "--from", filepath.Join(root(t), "examples", "shop.ruleset.yaml"), "--zone", "shop.example.com", from)
+	if code != 0 {
+		t.Fatalf("from %d\n%s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "skipped") {
+		t.Fatalf("stdout:\n%s", stdout)
+	}
+	code, stdout, stderr = exec(t, "test", from)
+	if code != 0 || !strings.Contains(stdout, "skipped") || strings.Contains(stdout, "FAIL") {
+		t.Fatalf("from test %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, _, stderr = exec(t, "validate", "--plan", "free", from)
+	if code != 0 || !strings.Contains(stderr, "Free plan") {
+		t.Fatalf("validate plan %d\n%s", code, stderr)
+	}
+	code, stdout, _ = exec(t, "lint", "--plan", "free", filepath.Join(root(t), "examples"))
+	if code != 1 || !strings.Contains(stdout, "free-bot-score") || !strings.Contains(stdout, "free-managed-ruleset") {
+		t.Fatalf("lint plan %d\n%s", code, stdout)
+	}
+
+	code, _, stderr = exec(t, "init", "--from", filepath.Join(root(t), "testdata", "terraform", "cf-terraforming"), "--zone", "shop.example.com", t.TempDir())
+	if code != 1 || !strings.Contains(stderr, "duplicate rule ref") {
+		t.Fatalf("mixed provider versions %d\n%s", code, stderr)
+	}
+	tf := t.TempDir()
+	code, stdout, stderr = exec(t, "init", "--from", filepath.Join(root(t), "testdata", "terraform", "cf-terraforming", "custom.v5.tf"), "--zone", "shop.example.com", "--name", "exported", tf)
+	if code != 0 {
+		t.Fatalf("tf %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = exec(t, "test", tf)
+	if code != 0 || strings.Contains(stdout, "FAIL") {
+		t.Fatalf("tf test %d\n%s\n%s", code, stdout, stderr)
+	}
+	wf, err := os.ReadFile(filepath.Join(tf, ".github", "workflows", "firerunner.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wf), "douglops/firerunner@v0.1.1") || !strings.Contains(string(wf), "secrets.CLOUDFLARE_API_TOKEN") {
+		t.Fatalf("workflow:\n%s", wf)
+	}
+	for _, line := range strings.Split(string(wf), "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		if strings.Contains(trim, "CLOUDFLARE_API_TOKEN") || strings.Contains(trim, "--live") {
+			t.Fatalf("workflow line %s", line)
+		}
 	}
 }
 

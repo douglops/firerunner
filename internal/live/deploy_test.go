@@ -8,6 +8,34 @@ import (
 	"github.com/douglops/firerunner/internal/model"
 )
 
+func TestSkippedCaseIsNotSent(t *testing.T) {
+	rs := zoneRuleset(model.Rule{Ref: "block", Expression: "true", Action: "block"})
+	suite := oneCase(rs.Metadata.Name, "https://shop.example.com/", "block", "block")
+	suite.Spec.Cases = append(suite.Spec.Cases, model.Case{
+		Name:       "todo",
+		Skip:       true,
+		SkipReason: "TODO: cannot synthesize",
+		Request:    &model.Request{Method: "GET", URL: "https://shop.example.com/secret"},
+		Expect:     &model.Expectation{Action: "block", Rule: "block"},
+	})
+	dep, err := buildDeployment(rs, []*model.TestSuite{suite}, "shop.example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dep.Requests) != 1 || strings.Contains(dep.Requests[0].URL, "secret") {
+		t.Fatalf("%+v", dep.Requests)
+	}
+	found := false
+	for _, note := range dep.Notes {
+		if strings.Contains(note, "1 skipped") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal(dep.Notes)
+	}
+}
+
 func TestDeployPayloadOmitsFirerunnerFields(t *testing.T) {
 	disabled := false
 	rs := zoneRuleset(model.Rule{

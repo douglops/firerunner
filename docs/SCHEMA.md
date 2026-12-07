@@ -51,6 +51,7 @@ Skip needs at least one of `ruleset` (`current`), `phase` (`current`), `phases`,
 | --- | --- | --- |
 | `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run |
 | `spec.cases[].name` | yes | Unique in the suite |
+| `spec.cases[].skip` | no | When true, `firerunner test` records the case and does not evaluate it. Live mode does not send it. `init` sets this, with `skip_reason` starting `TODO`, when it cannot synthesize a request |
 | `request` or `sequence` | exactly one | A single request, or timestamped steps |
 | `expect.action` | yes | `block`, `managed_challenge`, `js_challenge`, `challenge`, `log`, or `allow` |
 | `expect.rule` | no | Rule `ref`, or a stubbed managed rule id |
@@ -60,3 +61,5 @@ Skip needs at least one of `ruleset` (`current`), `phase` (`current`), `phases`,
 `allow` means no terminating action. It is the outcome for "the request proceeds", including a request that matched `skip`.
 
 A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`) is `unknown` to the engine, not a default. `http.user_agent` is the User-Agent header or an empty string when that header was not sent.
+
+A file named `scope.yaml` or `scope.yml` is a live-mode allowlist, not a `firerunner/v1` document. `validate`, `test`, and `lint` do not load it. Live mode reads it only through `--scope`.

@@ -10,6 +10,9 @@ func Format(rep Report) string {
 	var b strings.Builder
 	for _, cs := range rep.Cases {
 		fmt.Fprintf(&b, "%s  %s\n", strings.ToUpper(cs.Status), cs.Name)
+		if cs.Status == StatusSkip && cs.Detail != "" {
+			fmt.Fprintf(&b, "  %s\n", cs.Detail)
+		}
 		for i, st := range cs.Steps {
 			fmt.Fprintf(&b, "  %s  %s\n", stepLabel(i, len(cs.Steps)), st.summary())
 			b.WriteString("  trace:\n")
@@ -29,7 +32,11 @@ func Format(rep Report) string {
 			fmt.Fprintf(&b, "  warning: %s\n", warning)
 		}
 	}
-	fmt.Fprintf(&b, "%d passed, %d failed, %d inconclusive\n", rep.Passed, rep.Failed, rep.Inconclusive)
+	if rep.Skipped > 0 {
+		fmt.Fprintf(&b, "%d passed, %d failed, %d inconclusive, %d skipped\n", rep.Passed, rep.Failed, rep.Inconclusive, rep.Skipped)
+	} else {
+		fmt.Fprintf(&b, "%d passed, %d failed, %d inconclusive\n", rep.Passed, rep.Failed, rep.Inconclusive)
+	}
 	return b.String()
 }
 
