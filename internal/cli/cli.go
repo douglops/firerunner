@@ -70,8 +70,9 @@ It reads firerunner/v1 YAML and Terraform HCL, walks Cloudflare's phase order, a
   firerunner import --zone shop.example.com rules.tf
   firerunner init .
   firerunner init --from ruleset.yaml .
+  firerunner diff --base base-rules --head head-rules
 
-Exit codes: 0 success, 1 a failed or inconclusive test, a lint finding, or a schema error, 2 usage.`,
+Exit codes: 0 success, 1 a failed or inconclusive test, a lint finding, or a schema error, 2 usage. firerunner diff exits 3 when a verdict changed and --fail-on-change is set.`,
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		Version:           Version,
@@ -79,7 +80,7 @@ Exit codes: 0 success, 1 a failed or inconclusive test, a lint finding, or a sch
 	}
 	root.SetVersionTemplate("firerunner {{.Version}}\n")
 	root.PersistentFlags().Bool("no-color", false, "do not colorize output (NO_COLOR is also honored)")
-	root.AddCommand(newValidateCmd(), newTestCmd(), newImportCmd(), newLintCmd(), newInitCmd(), newVersionCmd())
+	root.AddCommand(newValidateCmd(), newTestCmd(), newImportCmd(), newLintCmd(), newInitCmd(), newDiffCmd(), newVersionCmd())
 	return root
 }
 

@@ -129,3 +129,15 @@ Acceptance:
 ## After M5
 
 `firerunner init` scaffolds a project and can draft tests from a ruleset or Terraform export. `--free-plan` and `lint` / `validate --plan free` record four refusals observed on a Cloudflare Free zone. The behavior is in [DESIGN.md](DESIGN.md#init). It does not add a live input to the Action.
+
+## Behavior diff
+
+`firerunner diff` and the Action's `pr-summary` input compare two rulesets offline. The behavior is in [DESIGN.md](DESIGN.md#behavior-diff).
+
+Acceptance:
+
+- [x] `--base` and `--head` accept a path or a git revision. YAML and Terraform both load. Added, removed, and modified rules are listed, including expression, action, order, and phase. Lint findings for shadowed or dead rules that are new on the head are listed.
+- [x] The same suites, and `init --from` probes when `--probes` is set, run on both sides. A case whose final action or deciding rule changes is listed. `--trace` prints the offline traces. `--format` is text, markdown, or json. `--junit` and `--sarif` match the existing report shapes.
+- [x] Exit 0 when no verdict changed. Exit 3 when a verdict changed and `--fail-on-change` is set. Exit 1 and 2 keep their meanings.
+- [x] `pr-summary: true` writes `$GITHUB_STEP_SUMMARY` and updates one sticky comment on same-repository pull requests. A fork pull request does not call the comment API. The Action has no live-mode input.
+- [x] CI runs the Action on `testdata/diff`.

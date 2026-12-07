@@ -25,18 +25,19 @@ Read these sections of the design before changing evaluation:
 | --- | --- |
 | `cmd/firerunner` | Process entry. Calls `internal/cli.Main`. |
 | `cmd/gen-schema` | Writes `schema/firerunner-v1.schema.json` from the Go types. |
-| `internal/cli` | Cobra commands: `validate`, `test`, `import`, `lint`, `init`, `version`. `init` scaffolds a project or drafts tests. Exit codes 0, 1, and 2. |
+| `internal/cli` | Cobra commands: `validate`, `test`, `import`, `lint`, `init`, `diff`, `version`. `init` scaffolds a project or drafts tests. `diff` compares two rulesets offline. Exit codes 0, 1, and 2, plus 3 for `diff --fail-on-change` when a verdict changed. |
 | `internal/load` | YAML load, JSON Schema validation, source positions. Refuses `.env`. |
 | `internal/model` | `firerunner/v1` types, cross-field checks, schema reflection. `APIVersion` is `firerunner/v1`. |
 | `internal/rules` | Pure-Go Rules language parser and tri-state evaluator. No cgo, no wirefilter. |
 | `internal/engine` | Phase walk, rate-limit replay, managed stubs, JUnit. |
 | `internal/live` | Opt-in live mode. Scope file, snapshot and restore, deploy, replay, compare. Tests use `httptest` only. |
+| `internal/diff` | Rule diff, verdict diff, markdown, JSON, JUnit, and SARIF. Git revisions via `git show`. No network. |
 | `internal/lint` | Unreachable, shadowed, overlapping, and over-broad checks. SARIF. Each finding is `proven` or `heuristic`. |
 | `internal/tfimport` | HCL import via `hashicorp/hcl/v2` only. No Terraform CLI and no Cloudflare API. |
 | `schema/` | Generated JSON Schema, embedded for the loader. |
 | `examples/` | Normative shop ruleset and tests. |
 | `testdata/` | Invalid documents, Terraform fixtures, golden CLI output, SARIF schema. |
-| `action.yml` | Composite Action. Builds from the checkout. No live-mode input. Live mode is not wired here. |
+| `action.yml` | Composite Action. Builds from the checkout. No live-mode input. `pr-summary` posts an offline diff comment on pull requests. |
 | `.goreleaser.yaml` | Release archives. Published by `.github/workflows/release.yml` on `v*` tags. |
 
 Phase order, skip scope, and override precedence are specified in [docs/DESIGN.md](docs/DESIGN.md) and [docs/SCHEMA.md](docs/SCHEMA.md). The roadmap's milestone checklists are in [docs/ROADMAP.md](docs/ROADMAP.md).

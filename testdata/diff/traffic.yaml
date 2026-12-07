@@ -1,0 +1,40 @@
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: shop-diff-traffic
+spec:
+  ruleset: shop-diff
+  cases:
+    - name: sqlmap is blocked
+      request:
+        method: GET
+        url: https://shop.example.com/
+        headers:
+          user-agent: sqlmap/1.8
+      expect:
+        action: block
+        rule: block-scanners
+    - name: nikto reaches the origin on the base
+      request:
+        method: GET
+        url: https://shop.example.com/
+        headers:
+          user-agent: nikto/2.1
+      expect:
+        action: allow
+    - name: browser is allowed
+      request:
+        method: GET
+        url: https://shop.example.com/
+        headers:
+          user-agent: Mozilla/5.0
+      expect:
+        action: allow
+    - name: admin path
+      request:
+        method: GET
+        url: https://shop.example.com/admin
+        headers:
+          user-agent: Mozilla/5.0
+      expect:
+        action: allow
