@@ -54,7 +54,7 @@ func TestBlankStarterPasses(t *testing.T) {
 			t.Fatal("starter rules use a Free-plan refusal")
 		}
 		wf := string(mustRead(t, filepath.Join(dir, ".github/workflows/firerunner.yml")))
-		if !strings.Contains(wf, "douglops/firerunner@v0.2.0") || !strings.Contains(wf, "secrets.CLOUDFLARE_API_TOKEN") {
+		if !strings.Contains(wf, "douglops/firerunner@v0.2.1") || !strings.Contains(wf, "secrets.CLOUDFLARE_API_TOKEN") {
 			t.Fatal(wf)
 		}
 		for _, line := range strings.Split(wf, "\n") {
