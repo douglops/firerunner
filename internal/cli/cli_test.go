@@ -455,7 +455,7 @@ func TestInitFreePlanFromAndPlanFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(wf), "douglops/firerunner@v0.1.1") || !strings.Contains(string(wf), "secrets.CLOUDFLARE_API_TOKEN") {
+	if !strings.Contains(string(wf), "douglops/firerunner@v0.2.0") || !strings.Contains(string(wf), "secrets.CLOUDFLARE_API_TOKEN") {
 		t.Fatalf("workflow:\n%s", wf)
 	}
 	for _, line := range strings.Split(string(wf), "\n") {

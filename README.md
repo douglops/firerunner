@@ -151,7 +151,7 @@ warning: case "sixth login POST in a minute is rate limited" would differ if the
 | `ruleset.yaml` | A commented custom rule, a skip, and a login rate limit. `firerunner test` on the directory passes |
 | `tests.yaml` | The cases for that ruleset |
 | `scope.yaml` | A live-mode allowlist template. `validate`, `test`, and `lint` do not load this filename |
-| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.1.1`. Live mode stays off. A token is not stored in the file |
+| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.2.0`. Live mode stays off. A token is not stored in the file |
 
 `--free-plan` is the same project with rate-limit `period: 10`. A Cloudflare Free zone refused the `log` action, the field `cf.bot_management.score`, any rate-limit period other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. `firerunner lint --plan free` reports those as heuristic findings. `firerunner validate --plan free` prints the same checks as warnings and still exits 0. The list is not a complete plan matrix.
 
@@ -209,14 +209,14 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: douglops/firerunner@v0.1.1
+- uses: douglops/firerunner@v0.2.0
   with:
     command: test
     paths: examples
     junit: firerunner-junit.xml
 ```
 
-`v0.1.1` does not include `diff` or `pr-summary`. Those inputs are in this tree until the next tag:
+`pr-summary` ships in `v0.2.0`. The job needs a full checkout and `pull-requests: write`. The Action still has no live-mode input.
 
 ```yaml
 permissions:
@@ -226,7 +226,7 @@ steps:
   - uses: actions/checkout@v4
     with:
       fetch-depth: 0
-  - uses: douglops/firerunner@<ref>
+  - uses: douglops/firerunner@v0.2.0
     with:
       pr-summary: true
       paths: examples
