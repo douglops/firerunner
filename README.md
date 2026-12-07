@@ -9,7 +9,7 @@
 
 Firerunner tells you what a stacked Cloudflare WAF configuration will do to a request before that configuration reaches production.
 
-Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The default is offline: `validate`, `test`, `import`, and `lint` do not call the Cloudflare API, do not read a dotenv file, and do not take a token. `firerunner test --live` is opt-in and is described below.
+Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The default is offline: `validate`, `test` without `--live`, `import`, `lint`, `init`, and `diff` do not call the Cloudflare API, do not read a dotenv file, and do not take a token. `firerunner test --live` is opt-in and is described below.
 
 ## See it in action
 
@@ -25,7 +25,7 @@ Lint, init, diff, a cf-terraforming import, and a live `--dry-run` are in [docs/
 | --- | --- |
 | `firerunner validate` | Checks `firerunner/v1` YAML against the generated JSON Schema and the semantic rules, and parses every Rules language expression |
 | `firerunner test` | Evaluates each case through the phase pipeline. `--junit` writes JUnit XML. `--live` is off unless you pass it |
-| `firerunner import` | Reads Terraform HCL and writes v1 YAML. `test` and `lint` also load `.tf` files in the paths you pass |
+| `firerunner import` | Reads Terraform HCL and writes v1 YAML. `test`, `lint`, and `diff` also load `.tf` files in the paths you pass |
 | `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Each finding is `proven` or `heuristic`. `--plan free` adds Free-plan refusals |
 | `firerunner init` | Writes a starter project, or drafts tests from a ruleset or Terraform export. `--free-plan` avoids features a Free plan refuses |
 | `firerunner diff` | Compares two rulesets and the same test traffic. Lists rule edits, new shadowed or dead rules, and cases whose action or deciding rule changed |
@@ -39,7 +39,7 @@ go build -o bin/firerunner ./cmd/firerunner
 ./bin/firerunner version
 ./bin/firerunner init examples-starter
 ./bin/firerunner init --free-plan examples-free
-./bin/firerunner init --from ruleset.yaml examples-from
+./bin/firerunner init --from examples-starter/ruleset.yaml examples-from
 ./bin/firerunner validate examples
 ./bin/firerunner test examples
 ./bin/firerunner lint examples
@@ -128,7 +128,7 @@ PASS  healthcheck from the office range is skipped
     final allow by skip-healthz
 ```
 
-The login sequence ends like this. The same warning is printed on stderr:
+The login sequence ends like this. The same warning is also printed on stderr.
 
 ```text
   step 6  managed_challenge rule login-rate-limit
@@ -144,10 +144,6 @@ The login sequence ends like this. The same warning is printed on stderr:
 7 passed, 0 failed, 0 inconclusive
 ```
 
-```text
-warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
-```
-
 `PASS`, `FAIL`, `INCONCLUSIVE`, and `SKIP` are colored when stdout is a terminal. `NO_COLOR` or `--no-color` leaves the text plain. `firerunner version` prints the release version, or `dev` for a local build.
 
 ## Init
@@ -158,7 +154,7 @@ warning: case "sixth login POST in a minute is rate limited" would differ if the
 | --- | --- |
 | `ruleset.yaml` | A commented custom rule, a skip, and a login rate limit. `firerunner test` on the directory passes |
 | `tests.yaml` | The cases for that ruleset |
-| `scope.yaml` | A live-mode allowlist template. `validate`, `test`, and `lint` do not load this filename |
+| `scope.yaml` | A live-mode allowlist template. `validate`, `test`, `lint`, and `diff` do not load this filename |
 | `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.2.0`. Live mode stays off. A token is not stored in the file |
 
 `--free-plan` is the same project with rate-limit `period: 10`. A Cloudflare Free zone refused the `log` action, the field `cf.bot_management.score`, any rate-limit period other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. `firerunner lint --plan free` reports those as heuristic findings. `firerunner validate --plan free` prints the same checks as warnings and still exits 0. The list is not a complete plan matrix.
@@ -179,7 +175,7 @@ A wrong expectation exits 1 and prints the trace: which rules matched, which wer
 ```sh
 ./bin/firerunner diff --base main --head HEAD examples
 ./bin/firerunner diff --base testdata/diff/base --head testdata/diff/head testdata/diff/traffic.yaml
-./bin/firerunner diff --base ruleset.yaml --head ruleset.yaml --probes --format markdown
+./bin/firerunner diff --base examples/shop.ruleset.yaml --head examples/shop.ruleset.yaml --probes --format markdown
 ```
 
 The report lists rules that were added, removed, or edited (expression, action, enabled, rate limit, phase, or order among rules that exist on both sides). It also lists shadowed or unreachable rules that `firerunner lint` reports on the head and did not report on the base. A case is listed when its final action or deciding rule changes. `--trace` adds the offline traces. `--probes` replays the cases `init --from` would write, except skipped TODO placeholders. `--format` is `text`, `markdown`, or `json`. `--junit` records verdict changes as failures. `--sarif` uses the same SARIF shape as lint.
@@ -211,9 +207,9 @@ Offline comparison of `testdata/diff/base` and `testdata/diff/head`. No Cloudfla
 
 ## CI
 
-`.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set. It also runs `diff` on `testdata/diff` and, on pull requests, posts the examples summary.
+`.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set. It also runs `diff` on `testdata/diff` and, on pull requests, posts the diff summary comment via `pr-summary`.
 
-The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out and does not call Cloudflare. `pr-summary: true` diffs the pull request base against `HEAD`, writes `$GITHUB_STEP_SUMMARY`, and updates one comment marked `<!-- firerunner-diff -->`. A fork pull request skips the comment and keeps the step summary. The job needs `pull-requests: write`. `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA.
+The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out and does not call Cloudflare. `pr-summary: true` diffs the pull request base against `HEAD`, writes `$GITHUB_STEP_SUMMARY`, and updates one comment marked `<!-- firerunner-diff -->`. A fork pull request skips the comment and keeps the step summary. That job needs `pull-requests: write` and a full checkout (`fetch-depth: 0`). `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA. The snippets below use tags so they are short to read; pin those Actions by commit SHA in a workflow you run.
 
 ```yaml
 - uses: actions/checkout@v4
@@ -223,8 +219,6 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
     paths: examples
     junit: firerunner-junit.xml
 ```
-
-`pr-summary` ships in `v0.2.0`. The job needs a full checkout and `pull-requests: write`. The Action still has no live-mode input.
 
 ```yaml
 permissions:
@@ -270,7 +264,7 @@ zones:
       - waf-test.example.com
 ```
 
-A real run reads `CLOUDFLARE_API_TOKEN` from the environment. Do not pass the token as a flag. Scope it to the test zone with Zone WAF Write and analytics read. Do not grant account WAF write. The run snapshots the phases it will write, refuses one of those phases that already has rules unless you pass `--override-existing`, and treats a missing entry point (HTTP 404 or error code 10003) as empty. A phase the zone does not support is skipped. A refused update restores what was already written and prints Cloudflare's message. `--skip-unsupported` drops the refused rules and marks the cases they decided inconclusive. Requests go out at one per second (40 by default, at most 100), and the snapshot is restored on success, failure, and interrupt.
+A real run reads `CLOUDFLARE_API_TOKEN` from the environment. Do not pass the token as a flag. Scope it to the test zone with Zone > WAF: Edit and Zone > Analytics: Read. Do not grant Account > WAF: Edit, Account > Firewall Access Rules: Edit, or Account > Rulesets: Edit. The run snapshots the phases it will write, refuses one of those phases that already has rules unless you pass `--override-existing`, and treats a missing entry point (HTTP 404 or error code 10003) as empty. A phase the zone does not support is skipped. A refused update restores what was already written and prints Cloudflare's message. `--skip-unsupported` drops the refused rules and marks the cases they decided inconclusive. Requests go out at 1 request per second (`--rps`), capped at 40 requests by default (`--max-requests`, 100 max), and the snapshot is restored on success, failure, and interrupt.
 
 The report has three columns: expected, offline, and live. `DIVERGENCE` means the offline engine and Cloudflare disagreed. `FAIL` means the live outcome missed the expectation. A case can be both. `--junit` records the same fields.
 
@@ -283,7 +277,7 @@ firerunner test examples --live --confirm-live \
   --junit live-junit.xml
 ```
 
-Use a zone that exists for this purpose. The examples talk about `shop.example.com` and a documentation-style zone id. Point `--hostname` at a hostname on your test zone. The case URLs are rewritten to that host. The safety rules and the Cloudflare behaviors this mode does not guess are in [docs/DESIGN.md](docs/DESIGN.md#live-mode).
+Use a zone that exists for this purpose. The examples talk about `shop.example.com` and a documentation zone id. Point `--hostname` at a hostname on your test zone. The case URLs are rewritten to that host. The safety rules and the Cloudflare behaviors this mode does not guess are in [docs/DESIGN.md](docs/DESIGN.md#live-mode).
 
 ## Development
 
