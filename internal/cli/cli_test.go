@@ -335,6 +335,42 @@ func TestLiveGuardrails(t *testing.T) {
 	}
 }
 
+func TestActionUploadsOnFailureWithoutScriptInjection(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(root(t), "action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"always() && (inputs.command == 'test' || inputs.command == 'diff') && inputs.junit != ''",
+		"always() && (inputs.command == 'lint' || inputs.command == 'diff') && inputs.sarif != ''",
+		"FR_BASE_REF: ${{ github.base_ref }}",
+		"FR_COMMAND: ${{ inputs.command }}",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("action.yml missing %s", want)
+		}
+	}
+	start := strings.Index(text, "      run: |\n")
+	if start < 0 {
+		t.Fatal("run script missing")
+	}
+	rest := text[start:]
+	end := strings.Index(rest, "\n    - name:")
+	if end < 0 {
+		t.Fatal("run script has no following step")
+	}
+	script := rest[:end]
+	if strings.Contains(script, "${{") {
+		t.Fatalf("run script interpolates context:\n%s", script)
+	}
+	for _, want := range []string{`command="$FR_COMMAND"`, `paths="$FR_PATHS"`, `"$FR_BASE_REF"`, `"$FR_JUNIT"`, `"$FR_SARIF"`} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("run script missing %s", want)
+		}
+	}
+}
+
 func TestActionAndCIStayOffline(t *testing.T) {
 	for _, rel := range []string{"action.yml", ".github/workflows/ci.yml", ".github/workflows/action.yml", ".github/workflows/release.yml"} {
 		raw, err := os.ReadFile(filepath.Join(root(t), rel))

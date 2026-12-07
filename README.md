@@ -234,7 +234,7 @@ steps:
       paths: examples
 ```
 
-`command` is `test`, `lint`, or `diff`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set. `pr-summary` runs only on `pull_request`. `base` and `head` override the commits. `fail-on-change` exits 3 when a verdict changed. `probes` adds the `init --from` cases.
+`command` is `test`, `lint`, or `diff`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set, including when the command fails. `pr-summary` runs only on `pull_request`. `base` and `head` override the commits. `fail-on-change` exits 3 when a verdict changed. `probes` adds the `init --from` cases. Inputs are passed into the action script as environment variables.
 
 ## Limitations
 
