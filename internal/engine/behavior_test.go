@@ -338,6 +338,96 @@ func TestCountingExpressionDoesNotMitigateSameStep(t *testing.T) {
 	}
 }
 
+func TestFalseRuleIgnoresUnknownCountingExpression(t *testing.T) {
+	// The rule expression is path /login. The counting expression reads a
+	// response code this case does not set.
+	rep := evalDocs(t, strings.Replace(rateRuleset(1, 60, 0), "mitigation_timeout: 0", `mitigation_timeout: 0
+                counting_expression: 'http.response.code eq 401'`, 1)+`
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: count-tests
+spec:
+  ruleset: rate
+  cases:
+    - name: other path
+      request:
+        method: GET
+        url: https://shop.example.com/healthz
+        ip: 203.0.113.10
+        colo: test-colo
+      expect:
+        action: allow
+    - name: login without a response code
+      request:
+        method: POST
+        url: https://shop.example.com/login
+        ip: 203.0.113.10
+        colo: test-colo
+      expect:
+        action: allow
+`)
+	other := findCase(t, rep, "other path")
+	if other.Status != StatusPass {
+		t.Fatalf("other path %s\n%s", other.Status, Format(rep))
+	}
+	login := findCase(t, rep, "login without a response code")
+	if login.Status != StatusInconclusive {
+		t.Fatalf("login %s\n%s", login.Status, Format(rep))
+	}
+}
+
+func TestResponseCodeMakesCountingConclusive(t *testing.T) {
+	doc := strings.Replace(rateRuleset(1, 60, 0), "mitigation_timeout: 0", `mitigation_timeout: 0
+                counting_expression: 'http.response.code eq 401'`, 1) + `
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: count-tests
+spec:
+  ruleset: rate
+  cases:
+    - name: three 401s
+      sequence:
+        - at: "2026-11-17T00:00:00Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            colo: test-colo
+            response:
+              code: 401
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:10Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            colo: test-colo
+            response:
+              code: 401
+          expect:
+            action: allow
+        - at: "2026-11-17T00:00:20Z"
+          request:
+            method: POST
+            url: https://shop.example.com/login
+            ip: 203.0.113.44
+            colo: test-colo
+            response:
+              code: 401
+          expect:
+            action: managed_challenge
+            rule: limit
+`
+	rep := evalDocs(t, doc)
+	cs := findCase(t, rep, "three 401s")
+	if cs.Status != StatusPass {
+		t.Fatalf("%s\n%s", cs.Status, Format(rep))
+	}
+}
+
 func TestUnknownExpressionIsInconclusive(t *testing.T) {
 	rep := evalDocs(t, `
 apiVersion: firerunner/v1

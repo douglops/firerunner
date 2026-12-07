@@ -109,7 +109,11 @@ func (w *walker) rateRule(rule model.Rule) {
 		countVal = rules.Unknown()
 	}
 	countMatch, countBad, countWhy := decide(countVal)
-	if !ruleMatch && !countMatch && !countBad {
+	// A conclusively false rule expression does not match. The counting
+	// expression can still be unknown (for example http.response.code when
+	// the case set no response) without making this request inconclusive.
+	// A conclusively true counting expression falls through and increments.
+	if !ruleMatch && !countMatch {
 		w.event(Event{Kind: "nomatch", Rule: rule.Ref, Where: w.where(rule)})
 		return
 	}

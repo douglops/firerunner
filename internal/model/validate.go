@@ -719,6 +719,16 @@ func (c *checker) request(pos Position, name string, req *Request, zone string) 
 	if req.Country != "" && !countryCode(req.Country) {
 		c.errorf(pos, "case %q country must be two letters", name)
 	}
+	if req.Response != nil && req.Response.Code != nil {
+		code := *req.Response.Code
+		if code < 100 || code > 599 {
+			rpos := req.Response.Pos
+			if rpos.Line == 0 {
+				rpos = pos
+			}
+			c.errorf(rpos, "case %q response.code must be between 100 and 599", name)
+		}
+	}
 	headers := make([]string, 0, len(req.Headers))
 	for header := range req.Headers {
 		headers = append(headers, header)

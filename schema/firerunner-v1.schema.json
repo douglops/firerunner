@@ -551,6 +551,10 @@
         },
         "body": {
           "type": "string"
+        },
+        "response": {
+          "$ref": "#/$defs/SimResponse",
+          "description": "Simulated origin response for offline counting expressions. Live mode still uses the response from the hostname."
         }
       },
       "additionalProperties": false,
@@ -721,6 +725,18 @@
         "zone",
         "phases"
       ]
+    },
+    "SimResponse": {
+      "properties": {
+        "code": {
+          "type": "integer",
+          "maximum": 599,
+          "minimum": 100,
+          "description": "http.response.code. Omitted leaves that field unknown."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
     },
     "SkipPolicy": {
       "properties": {

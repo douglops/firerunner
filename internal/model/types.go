@@ -292,5 +292,21 @@ type Request struct {
 	BotScore *int              `json:"bot_score,omitempty" yaml:"bot_score,omitempty" jsonschema:"minimum=1,maximum=99" jsonschema_description:"Value the engine exposes as cf.bot_management.score."`
 	Headers  map[string]string `json:"headers,omitempty" yaml:"headers,omitempty" jsonschema_description:"Header names should already be lowercase."`
 	Body     string            `json:"body,omitempty" yaml:"body,omitempty"`
+	Response *SimResponse      `json:"response,omitempty" yaml:"response,omitempty" jsonschema_description:"Simulated origin response for offline counting expressions. Live mode still uses the response from the hostname."`
 	Pos      Position          `json:"-" yaml:"-"`
+}
+
+// SimResponse is the origin response a counting expression can read.
+// It is not a block-page body. Omitting code leaves http.response.code unknown.
+type SimResponse struct {
+	Code *int     `json:"code,omitempty" yaml:"code,omitempty" jsonschema:"minimum=100,maximum=599" jsonschema_description:"http.response.code. Omitted leaves that field unknown."`
+	Pos  Position `json:"-" yaml:"-"`
+}
+
+// ResponseCode is http.response.code when the case set response.code.
+func (r Request) ResponseCode() *int {
+	if r.Response == nil {
+		return nil
+	}
+	return r.Response.Code
 }

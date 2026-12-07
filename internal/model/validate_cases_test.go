@@ -257,6 +257,7 @@ func TestValidateBranches(t *testing.T) {
 		Ruleset: "n",
 		Cases: []Case{
 			{Name: "one", Request: badReq},
+			{Name: "status", Request: &Request{Method: "GET", URL: "https://shop.example.com/", Response: &SimResponse{Code: &zero}}, Expect: &Expectation{Action: "allow"}},
 			{Name: "one", Request: &Request{Method: "GET", URL: "https://other.example/"}, Expect: &Expectation{Action: "dance", Rule: "missing", Matched: []string{"nope"}}},
 			{Name: "both", Request: &Request{Method: "GET", URL: "https://shop.example.com/"}, Sequence: []Step{{At: "yesterday"}}},
 			{Name: "neither"},
@@ -268,7 +269,7 @@ func TestValidateBranches(t *testing.T) {
 		},
 	}}
 	text = diagText(ValidateBundle([]*Ruleset{minimalRS()}, []*TestSuite{suite}))
-	for _, want := range []string{"needs expect", "duplicate case", "unsupported method", "absolute URL", "has IP", "bot_score", "asn must", "two letters", "not lowercase", "expect.action", "does not match a rule", "both request and sequence", "needs a request", "goes backwards", "expect on the sequence", "missing from matched", "use RFC3339"} {
+	for _, want := range []string{"needs expect", "duplicate case", "unsupported method", "absolute URL", "has IP", "bot_score", "asn must", "two letters", "not lowercase", "expect.action", "does not match a rule", "both request and sequence", "needs a request", "goes backwards", "expect on the sequence", "missing from matched", "use RFC3339", "response.code"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q\n%s", want, text)
 		}

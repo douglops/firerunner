@@ -161,6 +161,7 @@ func annotateCase(path string, node *yaml.Node, cs *model.Case) {
 	cs.Pos = at(path, node)
 	if req := mappingValue(node, "request"); req != nil && cs.Request != nil {
 		cs.Request.Pos = at(path, req)
+		annotateResponse(path, req, cs.Request)
 	}
 	if exp := mappingValue(node, "expect"); exp != nil && cs.Expect != nil {
 		cs.Expect.Pos = at(path, exp)
@@ -174,10 +175,20 @@ func annotateCase(path string, node *yaml.Node, cs *model.Case) {
 		step.Pos = at(path, n)
 		if req := mappingValue(n, "request"); req != nil {
 			step.Request.Pos = at(path, req)
+			annotateResponse(path, req, &step.Request)
 		}
 		if exp := mappingValue(n, "expect"); exp != nil {
 			step.Expect.Pos = at(path, exp)
 		}
+	}
+}
+
+func annotateResponse(path string, reqNode *yaml.Node, req *model.Request) {
+	if req.Response == nil {
+		return
+	}
+	if resp := mappingValue(reqNode, "response"); resp != nil {
+		req.Response.Pos = at(path, resp)
 	}
 }
 
