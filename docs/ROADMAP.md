@@ -125,3 +125,7 @@ Acceptance:
 - [x] A zone that already has rules is refused unless `--override-existing` is set. Restore still runs when a deploy or a replay fails, and when the context is cancelled.
 - [x] Each case reports expected, offline, and live. Offline-versus-live divergence is distinct from an expectation failure. JUnit includes both. Exit 2 is a guardrail. Exit 1 is a failed, inconclusive, or divergent case, or a restore failure.
 - [x] The CI workflow does not gain a pull_request job that calls a real zone. The Action has no live-mode input.
+
+## After M5
+
+`firerunner init` scaffolds a project and can draft tests from a ruleset or Terraform export. `--free-plan` and `lint` / `validate --plan free` record four refusals observed on a Cloudflare Free zone. The behavior is in [DESIGN.md](DESIGN.md#init). It does not add a live input to the Action.

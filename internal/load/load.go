@@ -1,5 +1,8 @@
 // Package load reads firerunner/v1 YAML, checks it against the generated JSON
 // Schema, and runs the semantic checks in internal/model.
+//
+// scope.yaml and scope.yml are live-mode allowlists, not firerunner documents.
+// The walker skips those names. Live mode reads them only through --scope.
 package load
 
 import (
@@ -100,7 +103,7 @@ func yamlFiles(root string) ([]string, error) {
 			}
 			return nil
 		}
-		if strings.HasPrefix(name, ".") || isEnvFile(name) {
+		if strings.HasPrefix(name, ".") || isEnvFile(name) || isLiveScopeFile(name) {
 			return nil
 		}
 		switch strings.ToLower(filepath.Ext(name)) {
@@ -110,6 +113,17 @@ func yamlFiles(root string) ([]string, error) {
 		return nil
 	})
 	return out, err
+}
+
+// isLiveScopeFile reports the conventional live-mode allowlist names.
+// Those files are not firerunner/v1 documents. See docs/DESIGN.md.
+func isLiveScopeFile(name string) bool {
+	switch strings.ToLower(name) {
+	case "scope.yaml", "scope.yml":
+		return true
+	default:
+		return false
+	}
 }
 
 func loadFile(path string) ([]any, []model.Diagnostic) {

@@ -18,7 +18,8 @@ Custom rules, rate limiting rules, managed rulesets and their overrides, and ski
 | `firerunner validate` | Checks `firerunner/v1` YAML against the generated JSON Schema and the semantic rules, and parses every Rules language expression |
 | `firerunner test` | Evaluates each case through the phase pipeline. `--junit` writes JUnit XML. `--live` is off unless you pass it |
 | `firerunner import` | Reads Terraform HCL and writes v1 YAML. `test` and `lint` also load `.tf` files in the paths you pass |
-| `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Each finding is `proven` or `heuristic` |
+| `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Each finding is `proven` or `heuristic`. `--plan free` adds Free-plan refusals |
+| `firerunner init` | Writes a starter project, or drafts tests from a ruleset or Terraform export. `--free-plan` avoids features a Free plan refuses |
 
 Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, and a live divergence is not a success), **1** a failed or inconclusive test, a live divergence, a live restore failure, a lint finding, or a schema or semantic error, **2** usage, a refused live-mode guardrail, or another configuration error.
 
@@ -28,6 +29,8 @@ Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, an
 go build -o bin/firerunner ./cmd/firerunner
 ./bin/firerunner version
 ./bin/firerunner init examples-starter
+./bin/firerunner init --free-plan examples-free
+./bin/firerunner init --from ruleset.yaml examples-from
 ./bin/firerunner validate examples
 ./bin/firerunner test examples
 ./bin/firerunner lint examples
@@ -135,7 +138,27 @@ The login sequence ends like this. The same warning is printed on stderr:
 warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
 ```
 
-`PASS`, `FAIL`, and `INCONCLUSIVE` are colored when stdout is a terminal. `NO_COLOR` or `--no-color` leaves the text plain. `firerunner version` prints the release version, or `dev` for a local build. `firerunner init` writes a starter `ruleset.yaml` and `tests.yaml`.
+`PASS`, `FAIL`, `INCONCLUSIVE`, and `SKIP` are colored when stdout is a terminal. `NO_COLOR` or `--no-color` leaves the text plain. `firerunner version` prints the release version, or `dev` for a local build.
+
+## Init
+
+`firerunner init` writes four files and refuses to overwrite them unless `--force` is set:
+
+| File | What it is |
+| --- | --- |
+| `ruleset.yaml` | A commented custom rule, a skip, and a login rate limit. `firerunner test` on the directory passes |
+| `tests.yaml` | The cases for that ruleset |
+| `scope.yaml` | A live-mode allowlist template. `validate`, `test`, and `lint` do not load this filename |
+| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.1.1`. Live mode stays off. A token is not stored in the file |
+
+`--free-plan` is the same project with rate-limit `period: 10`. A Cloudflare Free zone refused the `log` action, the field `cf.bot_management.score`, any rate-limit period other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. `firerunner lint --plan free` reports those as heuristic findings. `firerunner validate --plan free` prints the same checks as warnings and still exits 0. The list is not a complete plan matrix.
+
+`firerunner init --from` reads a `firerunner/v1` ruleset, a `.tf` file, a directory of Terraform, or a cf-terraforming export. For each rule it tries to build a request that matches (the expected action is the rule's action, and the expected rule is that ref) and a near miss that does not. Skip becomes `allow`. A rate-limit rule becomes a sequence that trips on the request after `requests_per_period`. When the expression cannot be turned into a request, or the only requests are inconclusive, the case is written with `skip: true` and a `TODO` instead of a guess. Those cases do not fail `firerunner test`, and live mode does not send them.
+
+```sh
+./bin/firerunner init --from testdata/terraform/shop.v5.tf --zone shop.example.com shop-from
+./bin/firerunner test shop-from
+```
 
 A wrong expectation exits 1 and prints the trace: which rules matched, which were skipped, and the final action.
 

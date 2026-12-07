@@ -4,6 +4,11 @@
 
 ### Added
 
+- `firerunner init` writes a commented ruleset, a passing test suite, a `scope.yaml` allowlist template, and `.github/workflows/firerunner.yml`. The workflow pins `douglops/firerunner@v0.1.1`, does not run live mode, and does not contain a token. `scope.yaml` is not loaded by `validate`, `test`, or `lint`.
+- `firerunner init --from` reads a ruleset, a Terraform file or directory, or a cf-terraforming export and drafts a matching request per rule, plus a near miss when that is feasible. A request it cannot synthesize is a skipped case with a `TODO`, not a guess. Skipped cases do not fail `firerunner test`. Rate-limit rules become sequences. `--free-plan` writes period 10 and does not rewrite rules passed to `--from`.
+- `firerunner validate --plan free` warns, and `firerunner lint --plan free` reports heuristic findings, for four refusals observed on a Cloudflare Free zone: the `log` action, `cf.bot_management.score`, a rate-limit `period` other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. That list is not a complete plan matrix.
+- Test cases may set `skip: true`. `firerunner test` records them and does not evaluate them. Live mode does not send them.
+
 - Opt-in live mode on `firerunner test --live`. It deploys zone entry points to a zone you name, replays each test request, and reports the expected action, the offline verdict, and the live outcome. Divergence is separate from an expectation failure, including in JUnit. `--dry-run` prints the plan and sends nothing. The zone is snapshotted and restored, including after a failure or an interrupt. The token is `CLOUDFLARE_API_TOKEN` only. The GitHub Action stays offline. See [docs/DESIGN.md](docs/DESIGN.md#live-mode).
 
 ### Changed

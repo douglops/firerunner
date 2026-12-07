@@ -11,6 +11,7 @@ const (
 	StatusPass         = "pass"
 	StatusFail         = "fail"
 	StatusInconclusive = "inconclusive"
+	StatusSkip         = "skip"
 )
 
 // Report is the result of one test run.
@@ -19,6 +20,7 @@ type Report struct {
 	Passed       int
 	Failed       int
 	Inconclusive int
+	Skipped      int
 }
 
 // CaseResult is one test case. Failures and Warnings are display strings.
@@ -27,6 +29,7 @@ type CaseResult struct {
 	Name     string
 	Suite    string
 	Status   string
+	Detail   string
 	Steps    []StepResult
 	Failures []string
 	Warnings []string

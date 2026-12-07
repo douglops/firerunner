@@ -6,30 +6,50 @@ import (
 
 	"github.com/douglops/firerunner/internal/load"
 	"github.com/douglops/firerunner/internal/model"
+	"github.com/douglops/firerunner/internal/plan"
 	"github.com/spf13/cobra"
 )
 
 func newValidateCmd() *cobra.Command {
+	var planName string
 	cmd := &cobra.Command{
 		Use:   "validate <file-or-directory>...",
 		Short: "Load firerunner/v1 YAML and report schema and semantic errors",
 		Long: `Check YAML against the generated JSON Schema and the semantic rules, and parse every Rules language expression.
 
-A schema error names the file, line, column, and JSON pointer. Warnings are printed and still exit 0. Errors exit 1.`,
+A schema error names the file, line, column, and JSON pointer. Warnings are printed and still exit 0. Errors exit 1.
+
+--plan free warns about features a Cloudflare Free plan refuses. The warnings do not change the exit code. The same checks are heuristic lint findings under "firerunner lint --plan free".`,
 		Example: `  firerunner validate examples
+  firerunner validate examples --plan free
   firerunner validate testdata/invalid/missing-action.yaml`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return validate(cmd.OutOrStdout(), cmd.ErrOrStderr(), args)
+			if planName != "" && planName != plan.Free {
+				return &ExitError{Code: 2, Message: "firerunner validate: --plan must be free"}
+			}
+			return validate(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, planName)
 		},
 	}
+	cmd.Flags().StringVar(&planName, "plan", "", "warn about plan refusals (free)")
 	return cmd
 }
 
-func validate(stdout, stderr io.Writer, paths []string) error {
+func validate(stdout, stderr io.Writer, paths []string, planName string) error {
 	result, err := load.ValidatePaths(paths)
 	if err != nil {
 		return &ExitError{Code: 2, Message: "firerunner validate: " + err.Error()}
+	}
+	if planName == plan.Free {
+		for _, issue := range plan.Check(result.Rulesets) {
+			result.Diags = append(result.Diags, model.Diagnostic{
+				Severity: model.SevWarning,
+				File:     issue.File,
+				Line:     issue.Line,
+				Column:   issue.Column,
+				Message:  issue.Message,
+			})
+		}
 	}
 	for _, diag := range result.Diags {
 		_, _ = fmt.Fprintln(stderr, diag.String())

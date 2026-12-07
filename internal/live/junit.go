@@ -17,6 +17,7 @@ type junitSuite struct {
 	Name     string      `xml:"name,attr"`
 	Tests    int         `xml:"tests,attr"`
 	Failures int         `xml:"failures,attr"`
+	Skipped  int         `xml:"skipped,attr,omitempty"`
 	Cases    []junitCase `xml:"testcase"`
 }
 
@@ -24,8 +25,13 @@ type junitCase struct {
 	Name       string        `xml:"name,attr"`
 	Classname  string        `xml:"classname,attr"`
 	Properties *junitProps   `xml:"properties,omitempty"`
+	Skipped    *junitSkipped `xml:"skipped,omitempty"`
 	Failure    *junitFailure `xml:"failure,omitempty"`
 	SystemOut  *junitSystem  `xml:"system-out,omitempty"`
+}
+
+type junitSkipped struct {
+	Message string `xml:"message,attr,omitempty"`
 }
 
 type junitProps struct {
@@ -75,7 +81,10 @@ func WriteJUnit(w io.Writer, rep Report) error {
 				Properties: caseProps(cs),
 				SystemOut:  &junitSystem{Body: caseText(cs)},
 			}
-			if cs.Status != statusPass {
+			if cs.Status == statusSkip {
+				suite.Skipped++
+				tc.Skipped = &junitSkipped{Message: cs.Detail}
+			} else if cs.Status != statusPass {
 				suite.Failures++
 				tc.Failure = &junitFailure{
 					Message: failureMessage(cs),

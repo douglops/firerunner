@@ -61,7 +61,14 @@ func Run(rulesets []*model.Ruleset, suites []*model.TestSuite) Report {
 		for i := range suite.Spec.Cases {
 			cs := &suite.Spec.Cases[i]
 			var got CaseResult
-			if rs == nil {
+			if cs.Skip {
+				got = CaseResult{
+					Name:   cs.Name,
+					Suite:  suite.Metadata.Name,
+					Status: StatusSkip,
+					Detail: cs.SkipReason,
+				}
+			} else if rs == nil {
 				got = CaseResult{
 					Name:     cs.Name,
 					Suite:    suite.Metadata.Name,
@@ -76,6 +83,8 @@ func Run(rulesets []*model.Ruleset, suites []*model.TestSuite) Report {
 				rep.Passed++
 			case StatusInconclusive:
 				rep.Inconclusive++
+			case StatusSkip:
+				rep.Skipped++
 			default:
 				got.Status = StatusFail
 				rep.Failed++

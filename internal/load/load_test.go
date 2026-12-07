@@ -312,6 +312,42 @@ func join(diags []model.Diagnostic) string {
 	return b.String()
 }
 
+func TestScopeFileIsNotARuleset(t *testing.T) {
+	dir := t.TempDir()
+	rules := []byte(`apiVersion: firerunner/v1
+kind: Ruleset
+metadata:
+  name: tiny
+spec:
+  zone:
+    name: shop.example.com
+  phases:
+    - name: http_request_firewall_custom
+      entrypoints:
+        - ref: zone
+          scope: zone
+          kind: zone
+          rules:
+            - ref: block
+              expression: "true"
+              action: block
+`)
+	if err := os.WriteFile(filepath.Join(dir, "ruleset.yaml"), rules, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scope := []byte("zones:\n  - id: \"0123456789abcdef0123456789abcdef\"\n    hostnames:\n      - shop.example.com\n")
+	if err := os.WriteFile(filepath.Join(dir, "scope.yaml"), scope, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ValidatePaths([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.HasErrors(result.Diags) || result.Files != 1 || result.Documents != 1 {
+		t.Fatalf("files=%d docs=%d diags=%v", result.Files, result.Documents, result.Diags)
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()

@@ -16,6 +16,12 @@ func Format(rep Report) string {
 	var b strings.Builder
 	for _, cs := range rep.Cases {
 		fmt.Fprintf(&b, "%s  %s\n", caseBanner(cs.Status, cs.Divergent), cs.Name)
+		if cs.Status == statusSkip {
+			if cs.Detail != "" {
+				fmt.Fprintf(&b, "  %s\n", cs.Detail)
+			}
+			continue
+		}
 		if len(cs.Steps) == 1 {
 			writeStep(&b, "  ", cs.Steps[0])
 		} else {
@@ -39,7 +45,11 @@ func Format(rep Report) string {
 	for _, warning := range rep.Warnings {
 		fmt.Fprintf(&b, "warning: %s\n", warning)
 	}
-	fmt.Fprintf(&b, "%d passed, %d failed, %d inconclusive, %d divergence\n", rep.Passed, rep.Failed, rep.Inconclusive, rep.Divergence)
+	summary := fmt.Sprintf("%d passed, %d failed, %d inconclusive, %d divergence", rep.Passed, rep.Failed, rep.Inconclusive, rep.Divergence)
+	if rep.Skipped > 0 {
+		summary += fmt.Sprintf(", %d skipped", rep.Skipped)
+	}
+	fmt.Fprintf(&b, "%s\n", summary)
 	fmt.Fprintf(&b, "divergence flagged: %d\n", rep.DivergenceFlags)
 	return b.String()
 }

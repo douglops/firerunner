@@ -17,13 +17,19 @@ type junitSuite struct {
 	Name     string      `xml:"name,attr"`
 	Tests    int         `xml:"tests,attr"`
 	Failures int         `xml:"failures,attr"`
+	Skipped  int         `xml:"skipped,attr,omitempty"`
 	Cases    []junitCase `xml:"testcase"`
 }
 
 type junitCase struct {
 	Name      string        `xml:"name,attr"`
 	Classname string        `xml:"classname,attr"`
+	Skipped   *junitSkipped `xml:"skipped,omitempty"`
 	Failure   *junitFailure `xml:"failure,omitempty"`
+}
+
+type junitSkipped struct {
+	Message string `xml:"message,attr,omitempty"`
 }
 
 type junitFailure struct {
@@ -32,7 +38,7 @@ type junitFailure struct {
 }
 
 // WriteJUnit writes the report as JUnit XML. Failed and inconclusive cases
-// are failures. The case name is the testcase name attribute.
+// are failures. Skipped cases are not failures. The case name is the testcase name attribute.
 func WriteJUnit(w io.Writer, rep Report) error {
 	bySuite := map[string][]CaseResult{}
 	var order []string
@@ -52,7 +58,10 @@ func WriteJUnit(w io.Writer, rep Report) error {
 		suite := junitSuite{Name: name, Tests: len(cases)}
 		for _, cs := range cases {
 			tc := junitCase{Name: cs.Name, Classname: name}
-			if cs.Status != StatusPass {
+			if cs.Status == StatusSkip {
+				suite.Skipped++
+				tc.Skipped = &junitSkipped{Message: cs.Detail}
+			} else if cs.Status != StatusPass {
 				suite.Failures++
 				msg := cs.Status
 				if len(cs.Failures) > 0 {

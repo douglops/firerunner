@@ -57,6 +57,8 @@ func paintLine(line string) string {
 		return colorRed + "FAIL" + colorReset + line[len("FAIL"):]
 	case strings.HasPrefix(line, "INCONCLUSIVE"):
 		return colorYellow + "INCONCLUSIVE" + colorReset + line[len("INCONCLUSIVE"):]
+	case strings.HasPrefix(line, "SKIP"):
+		return colorYellow + "SKIP" + colorReset + line[len("SKIP"):]
 	case strings.HasPrefix(line, "  warning:"):
 		return colorYellow + line + colorReset
 	default:

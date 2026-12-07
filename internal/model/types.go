@@ -254,12 +254,14 @@ type RateLimitSim struct {
 
 // Case is one request or one timestamped sequence.
 type Case struct {
-	Name      string        `json:"name" yaml:"name" jsonschema:"required,minLength=1"`
-	Request   *Request      `json:"request,omitempty" yaml:"request,omitempty"`
-	Sequence  []Step        `json:"sequence,omitempty" yaml:"sequence,omitempty"`
-	Expect    *Expectation  `json:"expect,omitempty" yaml:"expect,omitempty" jsonschema_description:"Required when request is set. Sequence steps carry their own expectations."`
-	RateLimit *RateLimitSim `json:"rate_limit,omitempty" yaml:"rate_limit,omitempty" jsonschema_description:"Overrides the suite rate-limit simulation for this case."`
-	Pos       Position      `json:"-" yaml:"-"`
+	Name       string        `json:"name" yaml:"name" jsonschema:"required,minLength=1"`
+	Skip       bool          `json:"skip,omitempty" yaml:"skip,omitempty" jsonschema_description:"When true, firerunner test records the case and does not evaluate it. init sets this when it cannot synthesize a request. A skipped case does not fail the run."`
+	SkipReason string        `json:"skip_reason,omitempty" yaml:"skip_reason,omitempty" jsonschema_description:"Why the case is skipped. init starts this with TODO."`
+	Request    *Request      `json:"request,omitempty" yaml:"request,omitempty"`
+	Sequence   []Step        `json:"sequence,omitempty" yaml:"sequence,omitempty"`
+	Expect     *Expectation  `json:"expect,omitempty" yaml:"expect,omitempty" jsonschema_description:"Required when request is set. Sequence steps carry their own expectations."`
+	RateLimit  *RateLimitSim `json:"rate_limit,omitempty" yaml:"rate_limit,omitempty" jsonschema_description:"Overrides the suite rate-limit simulation for this case."`
+	Pos        Position      `json:"-" yaml:"-"`
 }
 
 // Step is one request in a sequence.

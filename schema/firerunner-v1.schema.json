@@ -74,6 +74,14 @@
           "type": "string",
           "minLength": 1
         },
+        "skip": {
+          "type": "boolean",
+          "description": "When true, firerunner test records the case and does not evaluate it. init sets this when it cannot synthesize a request. A skipped case does not fail the run."
+        },
+        "skip_reason": {
+          "type": "string",
+          "description": "Why the case is skipped. init starts this with TODO."
+        },
         "request": {
           "$ref": "#/$defs/Request"
         },
