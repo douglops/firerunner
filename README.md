@@ -238,7 +238,7 @@ steps:
 
 ## Limitations
 
-- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`.
+- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`. `in` requires a set `{...}`, a list `$name`, or a bare CIDR. `http.request.method in "GET"` is a validation error.
 - A managed ruleset with `complete: false` is `inconclusive` when the request still executes it. A partial catalog is not evidence that an unlisted rule missed.
 - Rate-limit windows default to a fixed window aligned to the Unix epoch. The runner warns when a sliding window or a `>=` comparison would change the result. Cloudflare does not document that alignment.
 - `requests_to_origin: true` still counts every request. The test model has no cache status.

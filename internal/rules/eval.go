@@ -464,7 +464,10 @@ func (e *ev) inOne(lv Value, right Node) Value {
 		}
 		return boolVal(false)
 	}
-	return compare("eq", lv, rv)
+	// Parse rejects a bare value here. A constructed tree stays unknown
+	// instead of comparing with eq.
+	e.addNote(`the right side of "in" must be a set {...}, a list ($name), or a CIDR`)
+	return unknownVal()
 }
 
 func (e *ev) inList(v Value, list *ListExpr) Value {

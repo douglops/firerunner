@@ -335,6 +335,23 @@ func TestExpectAgreesWithMatched(t *testing.T) {
 	}
 }
 
+func TestInBareStringNamesTheFile(t *testing.T) {
+	rs := phaseWith(Rule{Ref: "a", Expression: `http.request.method in "GET"`, Action: "log"})
+	rs.Spec.Phases[0].Entrypoints[0].Rules[0].Pos = Position{File: "rules.yaml", Line: 12, Column: 3}
+	text := diagText(ValidateBundle([]*Ruleset{rs}, nil))
+	if !strings.Contains(text, "rules.yaml:12:") || !strings.Contains(text, `right side of "in"`) {
+		t.Fatalf("%s", text)
+	}
+	listed := phaseWith(Rule{Ref: "a", Expression: `http.request.method in $methods`, Action: "log"})
+	if HasErrors(ValidateBundle([]*Ruleset{listed}, nil)) {
+		t.Fatal(diagText(ValidateBundle([]*Ruleset{listed}, nil)))
+	}
+	cidr := phaseWith(Rule{Ref: "a", Expression: `ip.src in 203.0.113.0/24`, Action: "log"})
+	if HasErrors(ValidateBundle([]*Ruleset{cidr}, nil)) {
+		t.Fatal(diagText(ValidateBundle([]*Ruleset{cidr}, nil)))
+	}
+}
+
 func minimalRS() *Ruleset {
 	return &Ruleset{
 		Metadata: Metadata{Name: "n"},

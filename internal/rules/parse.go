@@ -24,7 +24,7 @@ var knownFuncArity = map[string][2]int{
 // Parse parses one Rules language expression.
 // The grammar is a subset of the Cloudflare Rules language: comparisons
 // (eq/ne/lt/le/gt/ge and == != < <= > >=), contains, matches / ~, wildcard,
-// strict wildcard, in (inline lists, CIDR, inclusive ranges, and $<list>),
+// strict wildcard, in (a set {...}, a list $<name>, or a bare CIDR),
 // not/!, and/&&, xor/^^, or/||, parentheses, calls, indexes, and [*].
 // not binds tighter than and, which binds tighter than xor, which binds
 // tighter than or. not's operand is a comparison, so `not a eq b` is
@@ -158,10 +158,25 @@ func cmpOp(k tokKind) (string, bool) {
 }
 
 func (p *parser) parseInRHS() Node {
-	if p.lx.peek().kind == tokLBrace {
+	// Cloudflare's operator docs require a set or a list on the right of in.
+	// A bare CIDR is also documented (ip.src in 203.0.113.0/24). A bare string
+	// is not equality.
+	// https://developers.cloudflare.com/ruleset-engine/rules-language/operators/
+	switch p.lx.peek().kind {
+	case tokLBrace:
 		return p.parseList()
+	case tokDollar:
+		t := p.lx.next()
+		name := p.expect(tokIdent)
+		return &ListRef{node: node{t.off}, Name: name.lit}
+	case tokCIDR:
+		t := p.lx.next()
+		return &Literal{node: node{t.off}, Kind: LitCIDR, IP: t.ip, CIDR: t.network}
+	default:
+		t := p.lx.peek()
+		p.errorf(t.off, `the right side of "in" must be a set {...}, a list ($name), or a CIDR`)
+		return nil
 	}
-	return p.parsePrimary()
 }
 
 func (p *parser) parsePrimary() Node {

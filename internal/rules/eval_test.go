@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"errors"
 	"net"
 	"net/url"
 	"strings"
@@ -42,6 +43,7 @@ func TestEvalTable(t *testing.T) {
 		{`cf.bot_management.score gt 30`, "false"},
 		{`cf.bot_management.score ge 10`, "true"},
 		{`ip.src in {203.0.113.0/24}`, "true"},
+		{`ip.src in 203.0.113.0/24`, "true"},
 		{`ip.src in {198.51.100.0/24}`, "false"},
 		{`ip.src eq 203.0.113.10`, "true"},
 		{`ip.src ne 198.51.100.10`, "true"},
@@ -174,6 +176,27 @@ func TestUnresolvedIsUnknown(t *testing.T) {
 	}
 	if plain.Eval(Env{}).String() != "true" {
 		t.Fatal("untainted true")
+	}
+}
+
+func TestInBareStringIsNotEquality(t *testing.T) {
+	_, err := Parse(`http.request.method in "GET"`)
+	if err == nil || !strings.Contains(err.Error(), "set {...}") {
+		t.Fatal(err)
+	}
+	var pe *Error
+	if !errors.As(err, &pe) || pe.Line < 1 {
+		t.Fatalf("error %v", err)
+	}
+	p := &Program{Root: &Binary{
+		Op:    "in",
+		Left:  &Field{Path: []string{"http", "request", "method"}},
+		Right: &Literal{Kind: LitString, Str: "GET"},
+	}}
+	var notes []string
+	got := p.Eval(Env{Request: sampleRequest(t), Notes: &notes})
+	if !got.Unknown() {
+		t.Fatalf("got %s, notes %v", got, notes)
 	}
 }
 

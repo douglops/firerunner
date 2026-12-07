@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A rate-limit rule whose expression is conclusively false is a non-match even when its counting expression is unknown, such as `http.response.code eq 401` on a request that sets no response. A case or step may set `response.code` (100–599) so that counting expression can be conclusive. The field is optional and `apiVersion` stays `firerunner/v1`.
 - Terraform import warns when `action_parameters` is a list of more than one element, or more than one block, and marks the rule `unknown` instead of dropping the parameters. A test that evaluates the rule is inconclusive.
 - The composite Action uploads JUnit and SARIF artifacts when the firerunner command fails. Action inputs and `github.base_ref` are passed into the run script as environment variables.
+- `in` against a bare string, such as `http.request.method in "GET"`, is a validation error with file and line. Cloudflare requires a set `{...}` or a list `$name` on the right. A bare CIDR still parses. `in $list` still parses and evaluates as `unknown`.
 
 ## [0.2.0] - 2026-12-07
 
