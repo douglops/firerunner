@@ -99,14 +99,14 @@ spec:
 
 ## Terraform
 
-`firerunner import` reads provider v4 blocks and v5 lists, plus legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit`. A value that cannot be reduced stays as written and is marked `unknown`. HCL has a zone id, not a hostname, so pass `--zone` when you want `spec.zone.name` to be the hostname.
+`firerunner import` reads provider v4 blocks and v5 lists, plus legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit`. A value that cannot be reduced stays as written and is marked `unknown`. A multi-element `action_parameters` list warns, does not guess the parameters, and marks the rule `unknown`, so a test that evaluates it is inconclusive. HCL has a zone id, not a hostname, so pass `--zone` when you want `spec.zone.name` to be the hostname.
 
 ```sh
 ./bin/firerunner import --zone shop.example.com testdata/terraform/shop.v5.tf
 ./bin/firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml
 ```
 
-The v4 file, the v5 file, and the YAML example produce the same test results.
+The v4 file, the v5 file, and the YAML example produce the same test results. `test`, `lint`, `diff`, and `validate` load Terraform and YAML first, then check `spec.ruleset`. `shop.v5.tf` imports as `shop.v5`. The suite names `shop-example`. When that is the only ruleset in the run, the suite is bound to it and firerunner warns. The cases still pass. A suite that already names `shop.v5`, including one written by `init --from` for that file, matches with no warning. `firerunner test --ruleset NAME` binds every suite to NAME when more than one ruleset was loaded.
 
 ## Sample output
 
@@ -234,15 +234,15 @@ steps:
       paths: examples
 ```
 
-`command` is `test`, `lint`, or `diff`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set. `pr-summary` runs only on `pull_request`. `base` and `head` override the commits. `fail-on-change` exits 3 when a verdict changed. `probes` adds the `init --from` cases.
+`command` is `test`, `lint`, or `diff`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set, including when the command fails. `pr-summary` runs only on `pull_request`. `base` and `head` override the commits. `fail-on-change` exits 3 when a verdict changed. `probes` adds the `init --from` cases. Inputs are passed into the action script as environment variables.
 
 ## Limitations
 
-- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`.
+- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`. `in` requires a set `{...}`, a list `$name`, or a bare CIDR. `http.request.method in "GET"` is a validation error.
 - A managed ruleset with `complete: false` is `inconclusive` when the request still executes it. A partial catalog is not evidence that an unlisted rule missed.
 - Rate-limit windows default to a fixed window aligned to the Unix epoch. The runner warns when a sliding window or a `>=` comparison would change the result. Cloudflare does not document that alignment.
 - `requests_to_origin: true` still counts every request. The test model has no cache status.
-- v1 YAML cannot set a response code. A counting expression that reads `http.response.code` does not mitigate the same step.
+- A counting expression that reads `http.response.code` does not mitigate the same step. Set `response.code` (100–599) on the request when the count should be conclusive. Omitting it leaves the field `unknown`. A rate-limit rule whose expression is false is a non-match even when the counting expression is `unknown`.
 - Legacy products named by a skip are recorded and not simulated.
 - Live mode does not deploy account entry points, does not replay fixture timestamps or rate-limit periods, and cannot set `ip`, country, ASN, colo, or bot score on the request the edge sees. If no security event arrives within `--event-wait` and the response shows no block or challenge, log and skip are inconclusive rather than `allow`. A plain allow on both sides can stay allow. A phase entry point that did not exist is restored as an empty rules array. Those gaps are in [docs/DESIGN.md](docs/DESIGN.md#what-live-mode-does-not-decide).
 

@@ -221,10 +221,35 @@ func TestValidateBranches(t *testing.T) {
 	rs := minimalRS()
 	suite := &TestSuite{Metadata: Metadata{Name: "s"}, Spec: TestSuiteSpec{Ruleset: "missing"}}
 	text = diagText(ValidateBundle([]*Ruleset{rs}, []*TestSuite{suite, {Metadata: Metadata{Name: ""}}}))
-	for _, want := range []string{"metadata.name is required", "was not loaded"} {
+	for _, want := range []string{"metadata.name is required", "bound to it", "at least one case"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q\n%s", want, text)
 		}
+	}
+	if suite.Spec.Ruleset != "n" {
+		t.Fatalf("suite ruleset %q, want n", suite.Spec.Ruleset)
+	}
+	other := minimalRS()
+	other.Metadata.Name = "other"
+	miss := &TestSuite{Metadata: Metadata{Name: "s"}, Spec: TestSuiteSpec{Ruleset: "missing", Cases: []Case{{
+		Name: "c", Request: &Request{Method: "GET", URL: "https://shop.example.com/"}, Expect: &Expectation{Action: "allow"},
+	}}}}
+	text = diagText(ValidateBundle([]*Ruleset{rs, other}, []*TestSuite{miss}))
+	if !strings.Contains(text, "was not loaded") {
+		t.Fatalf("two rulesets should not bind\n%s", text)
+	}
+	forced := &TestSuite{Metadata: Metadata{Name: "s"}, Spec: TestSuiteSpec{Ruleset: "missing", Cases: []Case{{
+		Name: "c", Request: &Request{Method: "GET", URL: "https://shop.example.com/"}, Expect: &Expectation{Action: "allow"},
+	}}}}
+	text = diagText(ValidateLoaded([]*Ruleset{rs, other}, []*TestSuite{forced}, "other"))
+	if HasErrors(ValidateLoaded([]*Ruleset{minimalRS(), other}, []*TestSuite{{
+		Metadata: Metadata{Name: "s"},
+		Spec:     TestSuiteSpec{Ruleset: "missing", Cases: forced.Spec.Cases},
+	}}, "other")) {
+		t.Fatalf("override should bind\n%s", text)
+	}
+	if !strings.Contains(text, "binds the suite to \"other\"") || forced.Spec.Ruleset != "other" {
+		t.Fatalf("override bind\n%s\nruleset %s", text, forced.Spec.Ruleset)
 	}
 
 	badReq := &Request{Method: "TRACE", URL: "not a url", IP: "nope", BotScore: &zero, ASN: &negative, Country: "USA", Headers: map[string]string{"User-Agent": "x"}}
@@ -232,6 +257,7 @@ func TestValidateBranches(t *testing.T) {
 		Ruleset: "n",
 		Cases: []Case{
 			{Name: "one", Request: badReq},
+			{Name: "status", Request: &Request{Method: "GET", URL: "https://shop.example.com/", Response: &SimResponse{Code: &zero}}, Expect: &Expectation{Action: "allow"}},
 			{Name: "one", Request: &Request{Method: "GET", URL: "https://other.example/"}, Expect: &Expectation{Action: "dance", Rule: "missing", Matched: []string{"nope"}}},
 			{Name: "both", Request: &Request{Method: "GET", URL: "https://shop.example.com/"}, Sequence: []Step{{At: "yesterday"}}},
 			{Name: "neither"},
@@ -243,7 +269,7 @@ func TestValidateBranches(t *testing.T) {
 		},
 	}}
 	text = diagText(ValidateBundle([]*Ruleset{minimalRS()}, []*TestSuite{suite}))
-	for _, want := range []string{"needs expect", "duplicate case", "unsupported method", "absolute URL", "has IP", "bot_score", "asn must", "two letters", "not lowercase", "expect.action", "does not match a rule", "both request and sequence", "needs a request", "goes backwards", "expect on the sequence", "missing from matched", "use RFC3339"} {
+	for _, want := range []string{"needs expect", "duplicate case", "unsupported method", "absolute URL", "has IP", "bot_score", "asn must", "two letters", "not lowercase", "expect.action", "does not match a rule", "both request and sequence", "needs a request", "goes backwards", "expect on the sequence", "missing from matched", "use RFC3339", "response.code"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q\n%s", want, text)
 		}
@@ -306,6 +332,23 @@ func TestExpectAgreesWithMatched(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q\n%s", want, text)
 		}
+	}
+}
+
+func TestInBareStringNamesTheFile(t *testing.T) {
+	rs := phaseWith(Rule{Ref: "a", Expression: `http.request.method in "GET"`, Action: "log"})
+	rs.Spec.Phases[0].Entrypoints[0].Rules[0].Pos = Position{File: "rules.yaml", Line: 12, Column: 3}
+	text := diagText(ValidateBundle([]*Ruleset{rs}, nil))
+	if !strings.Contains(text, "rules.yaml:12:") || !strings.Contains(text, `right side of "in"`) {
+		t.Fatalf("%s", text)
+	}
+	listed := phaseWith(Rule{Ref: "a", Expression: `http.request.method in $methods`, Action: "log"})
+	if HasErrors(ValidateBundle([]*Ruleset{listed}, nil)) {
+		t.Fatal(diagText(ValidateBundle([]*Ruleset{listed}, nil)))
+	}
+	cidr := phaseWith(Rule{Ref: "a", Expression: `ip.src in 203.0.113.0/24`, Action: "log"})
+	if HasErrors(ValidateBundle([]*Ruleset{cidr}, nil)) {
+		t.Fatal(diagText(ValidateBundle([]*Ruleset{cidr}, nil)))
 	}
 }
 

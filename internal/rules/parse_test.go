@@ -26,6 +26,8 @@ func TestParseErrors(t *testing.T) {
 		{`1..2`, "unexpected"},
 		{`ip.src in {999.1.1.1}`, "invalid IP"},
 		{`cf.bot_management.score in {10..1}`, "reversed"},
+		{`http.request.method in "GET"`, `set {...}`},
+		{`http.request.method in http.host`, `set {...}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.expr, func(t *testing.T) {

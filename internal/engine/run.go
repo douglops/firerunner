@@ -12,8 +12,8 @@ import (
 )
 
 // StepInput is one request for Play. ResponseCode is http.response.code.
-// The v1 YAML model has no response, so the CLI leaves it unset and a counting
-// expression that reads the response sees unknown. Tests set it directly.
+// A case sets it with request.response.code. Omitting it leaves the field
+// unknown, and a counting expression that reads it does not increment.
 type StepInput struct {
 	At           time.Time
 	Request      model.Request
@@ -235,7 +235,7 @@ func caseSteps(cs model.Case) []stepIn {
 		if cs.Expect != nil {
 			exp = *cs.Expect
 		}
-		return []stepIn{{at: singleRequestAt, req: *cs.Request, exp: exp}}
+		return []stepIn{{at: singleRequestAt, req: *cs.Request, code: cs.Request.ResponseCode(), exp: exp}}
 	}
 	out := make([]stepIn, len(cs.Sequence))
 	for i, st := range cs.Sequence {
@@ -243,7 +243,7 @@ func caseSteps(cs model.Case) []stepIn {
 		if err != nil {
 			at = time.Time{}
 		}
-		out[i] = stepIn{at: at, req: st.Request, exp: st.Expect}
+		out[i] = stepIn{at: at, req: st.Request, code: st.Request.ResponseCode(), exp: st.Expect}
 	}
 	return out
 }

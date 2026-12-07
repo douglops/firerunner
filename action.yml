@@ -53,15 +53,30 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        FR_COMMAND: ${{ inputs.command }}
+        FR_PATHS: ${{ inputs.paths }}
+        FR_SUMMARY: ${{ inputs.pr-summary }}
+        FR_FAIL_ON_CHANGE: ${{ inputs.fail-on-change }}
+        FR_PROBES: ${{ inputs.probes }}
+        FR_JUNIT: ${{ inputs.junit }}
+        FR_SARIF: ${{ inputs.sarif }}
+        FR_BASE: ${{ inputs.base }}
+        FR_HEAD: ${{ inputs.head }}
+        FR_EVENT_NAME: ${{ github.event_name }}
+        FR_PR_NUMBER: ${{ github.event.pull_request.number }}
+        FR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        FR_BASE_REF: ${{ github.base_ref }}
+        FR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
       run: |
         set -euo pipefail
         # Build from the action's own checkout, not the caller's workspace.
         # Offline only: this step does not deploy rules or read a Cloudflare token.
+        # Inputs and github.base_ref are env vars so the script does not interpolate them.
         (cd "${GITHUB_ACTION_PATH}" && go build -o "${RUNNER_TEMP}/firerunner" ./cmd/firerunner)
         bin="${RUNNER_TEMP}/firerunner"
-        command="${{ inputs.command }}"
-        paths="${{ inputs.paths }}"
-        summary="${{ inputs.pr-summary }}"
+        command="$FR_COMMAND"
+        paths="$FR_PATHS"
+        summary="$FR_SUMMARY"
         if [ -z "$command" ] && [ "$summary" != "true" ]; then
           echo "firerunner action: set command (test, lint, or diff) or pr-summary: true" >&2
           exit 2
@@ -93,7 +108,7 @@ runs:
             return 0
           fi
           api="${GITHUB_API_URL:-https://api.github.com}"
-          pr="${{ github.event.pull_request.number }}"
+          pr="$FR_PR_NUMBER"
           marker="<!-- firerunner-diff -->"
           id=""
           page=1
@@ -145,17 +160,17 @@ runs:
           post="$3"
           md="${RUNNER_TEMP}/firerunner-diff.md"
           args=(diff --base "$base_rev" --head "$head_rev" --format markdown)
-          if [ "${{ inputs.fail-on-change }}" = "true" ]; then
+          if [ "$FR_FAIL_ON_CHANGE" = "true" ]; then
             args+=(--fail-on-change)
           fi
-          if [ "${{ inputs.probes }}" = "true" ]; then
+          if [ "$FR_PROBES" = "true" ]; then
             args+=(--probes)
           fi
-          if [ -n "${{ inputs.junit }}" ] && [ "$command" != "test" ]; then
-            args+=(--junit "${{ inputs.junit }}")
+          if [ -n "$FR_JUNIT" ] && [ "$command" != "test" ]; then
+            args+=(--junit "$FR_JUNIT")
           fi
-          if [ -n "${{ inputs.sarif }}" ] && [ "$command" != "lint" ]; then
-            args+=(--sarif "${{ inputs.sarif }}")
+          if [ -n "$FR_SARIF" ] && [ "$command" != "lint" ]; then
+            args+=(--sarif "$FR_SARIF")
           fi
           set +e
           "$bin" "${args[@]}" $paths >"$md"
@@ -186,25 +201,25 @@ runs:
         }
 
         diff_code=0
-        if [ "$command" = "diff" ] || { [ "$summary" = "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; }; then
-          base_rev="${{ inputs.base }}"
-          head_rev="${{ inputs.head }}"
+        if [ "$command" = "diff" ] || { [ "$summary" = "true" ] && [ "$FR_EVENT_NAME" = "pull_request" ]; }; then
+          base_rev="$FR_BASE"
+          head_rev="$FR_HEAD"
           post=false
-          if [ "$summary" = "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$summary" = "true" ] && [ "$FR_EVENT_NAME" = "pull_request" ]; then
             if [ -z "$base_rev" ]; then
-              base_rev="${{ github.event.pull_request.base.sha }}"
+              base_rev="$FR_BASE_SHA"
               if ! git cat-file -e "${base_rev}^{commit}" 2>/dev/null; then
-                git fetch --no-tags origin "$base_rev" || git fetch --no-tags origin "${{ github.base_ref }}" || true
+                git fetch --no-tags origin "$base_rev" || git fetch --no-tags origin "$FR_BASE_REF" || true
               fi
               if ! git cat-file -e "${base_rev}^{commit}" 2>/dev/null; then
-                base_rev="origin/${{ github.base_ref }}"
+                base_rev="origin/${FR_BASE_REF}"
               fi
             fi
             if [ -z "$head_rev" ]; then
               head_rev=HEAD
             fi
-            head_repo="${{ github.event.pull_request.head.repo.full_name }}"
-            if [ -n "$head_repo" ] && [ "$head_repo" = "${{ github.repository }}" ]; then
+            head_repo="$FR_HEAD_REPO"
+            if [ -n "$head_repo" ] && [ "$head_repo" = "$GITHUB_REPOSITORY" ]; then
               post=true
             else
               echo "Fork pull request; the step summary will carry the diff and the sticky comment will be skipped."
@@ -222,17 +237,17 @@ runs:
             exit "$diff_code"
           fi
         elif [ "$summary" = "true" ]; then
-          echo "pr-summary posts on pull_request events; this event is ${{ github.event_name }}."
+          echo "pr-summary posts on pull_request events; this event is ${FR_EVENT_NAME}."
         fi
 
         test_code=0
         if [ "$command" = "test" ] || [ "$command" = "lint" ]; then
           args=()
-          if [ "$command" = "test" ] && [ -n "${{ inputs.junit }}" ]; then
-            args+=(--junit "${{ inputs.junit }}")
+          if [ "$command" = "test" ] && [ -n "$FR_JUNIT" ]; then
+            args+=(--junit "$FR_JUNIT")
           fi
-          if [ "$command" = "lint" ] && [ -n "${{ inputs.sarif }}" ]; then
-            args+=(--sarif "${{ inputs.sarif }}")
+          if [ "$command" = "lint" ] && [ -n "$FR_SARIF" ]; then
+            args+=(--sarif "$FR_SARIF")
           fi
           set +e
           "$bin" "$command" "${args[@]}" $paths
@@ -244,14 +259,14 @@ runs:
         fi
         exit "$diff_code"
     - name: Upload JUnit
-      if: ${{ (inputs.command == 'test' || inputs.command == 'diff') && inputs.junit != '' }}
+      if: ${{ always() && (inputs.command == 'test' || inputs.command == 'diff') && inputs.junit != '' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: firerunner-junit-${{ github.job }}
         path: ${{ inputs.junit }}
         if-no-files-found: error
     - name: Upload SARIF
-      if: ${{ (inputs.command == 'lint' || inputs.command == 'diff') && inputs.sarif != '' }}
+      if: ${{ always() && (inputs.command == 'lint' || inputs.command == 'diff') && inputs.sarif != '' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: firerunner-sarif-${{ github.job }}

@@ -421,7 +421,7 @@ func play(rs *model.Ruleset, suite *model.TestSuite, cs model.Case) ([]engine.St
 
 func inputsOf(cs model.Case) []engine.StepInput {
 	if cs.Request != nil {
-		return []engine.StepInput{{Request: *cs.Request}}
+		return []engine.StepInput{{Request: *cs.Request, ResponseCode: cs.Request.ResponseCode()}}
 	}
 	out := make([]engine.StepInput, 0, len(cs.Sequence))
 	for _, st := range cs.Sequence {
@@ -429,7 +429,7 @@ func inputsOf(cs model.Case) []engine.StepInput {
 		if err != nil {
 			at = time.Time{}
 		}
-		out = append(out, engine.StepInput{At: at, Request: st.Request})
+		out = append(out, engine.StepInput{At: at, Request: st.Request, ResponseCode: st.Request.ResponseCode()})
 	}
 	return out
 }

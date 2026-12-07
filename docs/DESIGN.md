@@ -220,7 +220,7 @@ managed_rulesets:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same `validate` run |
+| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run. YAML and Terraform are both loaded before this check. When the name matches none and exactly one ruleset was loaded, the suite is bound to that ruleset and the command warns. `firerunner test --ruleset NAME` binds every suite to NAME |
 | `spec.cases[].name` | yes | Unique in the suite |
 | `spec.cases[].skip` | no | When true, the runner records the case and does not evaluate it. `skip_reason` is the note `init` fills with a TODO |
 | `request` or `sequence` | exactly one | A single request, or timestamped steps |
@@ -246,6 +246,7 @@ managed_rulesets:
 | `bot_score` | no | `cf.bot_management.score`, integer 1–99 |
 | `headers` | no | Lowercase names. `user-agent` feeds `http.user_agent` |
 | `body` | no | Raw body |
+| `response.code` | no | `http.response.code`, integer 100–599. Offline counting expressions read it. Omitting it leaves the field `unknown`. Live mode does not send this value; the hostname returns its own status |
 
 A missing field that an expression reads evaluates as `unknown`, not as a default IP, score, or country.
 
@@ -522,6 +523,8 @@ M2 parses HCL with `hashicorp/hcl/v2`. It does not run Terraform and does not ca
 
 Unresolvable `var`, `local`, module output, or data source: the expression text stays as written, one `unresolved` entry is added with `marker: unknown`, and import prints a warning. The value is not guessed. A `dynamic` block or `for` expression that depends on an unresolved value makes that rule list `unknown` rather than a partial expansion.
 
+A multi-element `action_parameters` list, and more than one `action_parameters` block, warn the same way a multi-element `ratelimit` list does. The elements are not merged and the parameters are not guessed. The rule is marked `unknown`, so a test that evaluates it is inconclusive.
+
 The v5 upgrade guide does not document `cloudflare_firewall_rule` or `cloudflare_rate_limit`. The importer treats them as v4 syntax when it sees them. M2 adds an optional `legacy` object if a raw field has nowhere to live; v1 does not have that object yet.
 
 ## Engine semantics
@@ -574,7 +577,7 @@ The grammar is a pure-Go subset of the [Rules language](https://developers.cloud
 | --- | --- |
 | Comparisons | `eq`/`==`, `ne`/`!=`, `lt`/`<`, `le`/`<=`, `gt`/`>`, `ge`/`>=`, on strings, integers, and bools. IP addresses support `eq` and `ne` only, which is what the operator table allows |
 | Strings | `contains`, `matches`/`~` (Go `regexp`, RE2), `wildcard` (ASCII case-insensitive), `strict wildcard` (case-sensitive). `*` is the only metacharacter. `**` is a parse error. `?` is literal. A literal `*` is `\*` after string unescaping |
-| Lists | `in { ... }` with spaces or commas. Strings, integers, inclusive integer ranges (`1..10`), IPs, inclusive IP ranges, and CIDRs. One element type per list. `$list` parses and evaluates as `unknown` because Firerunner has no list catalog |
+| Lists | `in { ... }` with spaces or commas. Strings, integers, inclusive integer ranges (`1..10`), IPs, inclusive IP ranges, and CIDRs. One element type per list. The right side of `in` must be that set, a list `$name`, or a bare CIDR (`ip.src in 203.0.113.0/24`, which the [operators](https://developers.cloudflare.com/ruleset-engine/rules-language/operators/) page shows). A bare string such as `in "GET"` is a validation error, not `eq`. `$list` parses and evaluates as `unknown` because Firerunner has no list catalog |
 | Logic | `not`/`!`, then `and`/`&&`, then `xor`/`^^`, then `or`/`||`. `not a eq b` is `not (a eq b)`. `false and unknown` is false, and `true or unknown` is true |
 | Calls | `lower`, `upper` (ASCII only), `len` (bytes, or array length), `starts_with`, `ends_with`, `concat`, `to_string`, `substring`, `coalesce`, `any`, `all`, plus `[*]` on the same value. Any other call parses and evaluates as `unknown` |
 | Values | Quoted strings (`\"` and `\\` only) and raw strings (`r"..."`, `r#"..."#`). Integers. `true` and `false` |
@@ -583,7 +586,7 @@ Fields the request model can supply, plus two derived ones: `http.request.method
 
 `http.user_agent` is the User-Agent header, or `""` when that header was not sent. A missing `http.request.headers` key is Cloudflare nil, not `unknown`. Nil comparisons for `eq`, `ne`, `lt`, `le`, `gt`, and `ge` follow the [values](https://developers.cloudflare.com/ruleset-engine/rules-language/values/) table, including `nil eq nil` being true. `contains`, `matches`, and `wildcard` are not in that table. A nil operand makes those operators `unknown`, and `firerunner test` warns. That choice keeps a test that depends on the operator inconclusive instead of treating nil as a failed string match. `nil in {literals}` is false, because nil is not equal to a literal. `not` applied to nil is not in the table either; the evaluator returns nil and warns, and a rule whose expression is not a boolean is inconclusive.
 
-A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, `body`, response code) is `unknown`, not a default. An expression that contains an `unresolved` ref, and a rule the engine marks tainted because it carries unresolved entries, evaluates as `unknown`.
+A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, `body`, or `response.code`) is `unknown`, not a default. An expression that contains an `unresolved` ref, and a rule the engine marks tainted because it carries unresolved entries, evaluates as `unknown`.
 
 Integer and IP ranges are inclusive on both ends. The inline-list docs do not say inclusive. When a value matches because it is an endpoint, `firerunner test` warns. `substring` indexes outside the string yield nil, not `""`, and the test warns. The function docs show negative indexes and do not say what an out-of-range index returns; nil keeps `substring(field, 100) eq ""` false. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. The operator page says case-insensitive and does not say ASCII. A pattern or value with a non-ASCII letter warns. `matches` uses Go's RE2 engine, not the Rust regex crate. Every evaluation warns that patterns which differ between those engines are not detected.
 
@@ -595,7 +598,7 @@ Fixed windows are aligned to the Unix epoch (`unix / period`). TODO: Cloudflare 
 
 `score_per_period`, and a rule that sets both thresholds, make the step inconclusive. The test model has no score response header, and the parameters page does not say which threshold wins.
 
-A counting expression that reads `http.response.*` or `cf.response.*` increments after the action decision, so it cannot mitigate the same step. v1 YAML cannot set a response code. From `firerunner test` that field is `unknown`, the counter does not move, and the step is not mitigated by it. An in-process caller can supply the code; the deferred increment then affects later steps only.
+A counting expression that reads `http.response.*` or `cf.response.*` increments after the action decision, so it cannot mitigate the same step. A case sets `http.response.code` with `response.code` (100–599) on the request or on a sequence step. Omitting it leaves the field `unknown`: the counter does not move, and a request whose rule expression matches is inconclusive. A request whose rule expression is conclusively false is a non-match even when the counting expression is `unknown`. The count still increments when the counting expression is conclusively true and the rule expression is false, so a later matching step sees it. Live mode does not send `response.code`. The offline verdict uses it, and the live request gets the status the hostname returns.
 
 Missing `colo` uses one synthetic colo, `firerunner-synthetic-colo`, for that case and warns. Managed rules run in catalog order. TODO: a deployed ruleset may order them differently. A partial catalog is inconclusive whether or not a listed rule matched. Legacy products named by a skip are recorded and not simulated. v1 cannot turn a legacy product on, so that record alone is not inconclusive. `body` is a YAML string, so an omitted body and an empty body are both `""`. A case with one request is evaluated at 2026-01-01T00:00:00Z for the rate-limit clock. Each case has its own counters.
 

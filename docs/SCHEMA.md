@@ -49,7 +49,7 @@ Skip needs at least one of `ruleset` (`current`), `phase` (`current`), `phases`,
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run |
+| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run, after YAML and Terraform are both loaded. If the name matches none and exactly one ruleset was loaded, the suite is bound to it and the command warns. `firerunner test --ruleset NAME` binds every suite to that name |
 | `spec.cases[].name` | yes | Unique in the suite |
 | `spec.cases[].skip` | no | When true, `firerunner test` records the case and does not evaluate it. Live mode does not send it. `init` sets this, with `skip_reason` starting `TODO`, when it cannot synthesize a request |
 | `request` or `sequence` | exactly one | A single request, or timestamped steps |
@@ -60,6 +60,8 @@ Skip needs at least one of `ruleset` (`current`), `phase` (`current`), `phases`,
 
 `allow` means no terminating action. It is the outcome for "the request proceeds", including a request that matched `skip`.
 
-A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`) is `unknown` to the engine, not a default. `http.user_agent` is the User-Agent header or an empty string when that header was not sent.
+A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, or `response.code`) is `unknown` to the engine, not a default. `http.user_agent` is the User-Agent header or an empty string when that header was not sent.
+
+`response.code` is the simulated origin status, an integer from 100 to 599, exposed as `http.response.code`. A counting expression can read it. Omitting it leaves the field `unknown`. A rate-limit rule whose own expression is conclusively false does not match even when that counting expression is `unknown`. Live mode does not send `response.code`.
 
 A file named `scope.yaml` or `scope.yml` is a live-mode allowlist, not a `firerunner/v1` document. `validate`, `test`, and `lint` do not load it. Live mode reads it only through `--scope`.

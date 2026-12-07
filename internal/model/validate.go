@@ -15,6 +15,15 @@ import (
 // ValidateBundle checks rulesets and the test suites that reference them.
 // JSON Schema validation is a separate step performed by the loader.
 func ValidateBundle(rulesets []*Ruleset, suites []*TestSuite) []Diagnostic {
+	return ValidateLoaded(rulesets, suites, "")
+}
+
+// ValidateLoaded checks rulesets and suites after every ruleset for the run
+// is in hand, including rulesets imported from Terraform.
+// override, when set, binds every suite to that ruleset name. An empty
+// override binds a suite to the only loaded ruleset when the name does not
+// match, and warns. More than one loaded ruleset still requires the name.
+func ValidateLoaded(rulesets []*Ruleset, suites []*TestSuite, override string) []Diagnostic {
 	var c checker
 	byName := map[string]*Ruleset{}
 	for _, rs := range rulesets {
@@ -33,7 +42,7 @@ func ValidateBundle(rulesets []*Ruleset, suites []*TestSuite) []Diagnostic {
 		if ts == nil {
 			continue
 		}
-		c.suite(ts, byName)
+		c.suite(ts, byName, override)
 	}
 	return c.diags
 }
@@ -519,7 +528,7 @@ func (c *checker) blockResponse(ref string, resp *CustomResponse) {
 	}
 }
 
-func (c *checker) suite(ts *TestSuite, rulesets map[string]*Ruleset) {
+func (c *checker) suite(ts *TestSuite, rulesets map[string]*Ruleset, override string) {
 	if ts.Metadata.Name == "" {
 		c.errorf(ts.Pos, "metadata.name is required")
 	}
@@ -527,7 +536,7 @@ func (c *checker) suite(ts *TestSuite, rulesets map[string]*Ruleset) {
 		c.errorf(ts.Spec.Pos, "spec.ruleset is required")
 		return
 	}
-	rs, ok := rulesets[ts.Spec.Ruleset]
+	rs, ok := c.bindRuleset(ts, rulesets, override)
 	if !ok {
 		c.errorf(ts.Spec.Pos, "ruleset %q was not loaded in this validate run", ts.Spec.Ruleset)
 		return
@@ -565,6 +574,42 @@ func (c *checker) suite(ts *TestSuite, rulesets map[string]*Ruleset) {
 			c.sequence(cs, rs.Spec.Zone.Name, cat)
 		}
 	}
+}
+
+// bindRuleset resolves spec.ruleset. A matching name wins. Otherwise an
+// explicit override, or the only loaded ruleset, is used and the suite's
+// ruleset field is rewritten so later evaluation sees the same name.
+func (c *checker) bindRuleset(ts *TestSuite, rulesets map[string]*Ruleset, override string) (*Ruleset, bool) {
+	if override != "" {
+		rs, ok := rulesets[override]
+		if !ok {
+			c.errorf(ts.Spec.Pos, "ruleset %q was not loaded in this validate run", override)
+			return nil, false
+		}
+		if ts.Spec.Ruleset != override {
+			if _, exists := rulesets[ts.Spec.Ruleset]; exists {
+				c.warnf(ts.Spec.Pos, "suite %q names ruleset %q; this run binds the suite to %q", ts.Metadata.Name, ts.Spec.Ruleset, override)
+			} else {
+				c.warnf(ts.Spec.Pos, "suite %q names ruleset %q, which was not loaded; this run binds the suite to %q", ts.Metadata.Name, ts.Spec.Ruleset, override)
+			}
+			ts.Spec.Ruleset = override
+		}
+		return rs, true
+	}
+	if rs, ok := rulesets[ts.Spec.Ruleset]; ok {
+		return rs, true
+	}
+	if len(rulesets) == 1 {
+		var name string
+		var only *Ruleset
+		for n, rs := range rulesets {
+			name, only = n, rs
+		}
+		c.warnf(ts.Spec.Pos, "suite %q names ruleset %q, which was not loaded; exactly one ruleset %q is loaded, so the suite is bound to it", ts.Metadata.Name, ts.Spec.Ruleset, name)
+		ts.Spec.Ruleset = name
+		return only, true
+	}
+	return nil, false
 }
 
 func indexCatalog(rs *Ruleset) ruleCatalog {
@@ -673,6 +718,16 @@ func (c *checker) request(pos Position, name string, req *Request, zone string) 
 	}
 	if req.Country != "" && !countryCode(req.Country) {
 		c.errorf(pos, "case %q country must be two letters", name)
+	}
+	if req.Response != nil && req.Response.Code != nil {
+		code := *req.Response.Code
+		if code < 100 || code > 599 {
+			rpos := req.Response.Pos
+			if rpos.Line == 0 {
+				rpos = pos
+			}
+			c.errorf(rpos, "case %q response.code must be between 100 and 599", name)
+		}
 	}
 	headers := make([]string, 0, len(req.Headers))
 	for header := range req.Headers {

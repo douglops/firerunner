@@ -37,8 +37,20 @@ type Result struct {
 	Suites    []*model.TestSuite
 }
 
-// ValidatePaths validates every YAML file at the given files and directories.
+// ValidatePaths validates every YAML file at the given files and directories,
+// including which ruleset each TestSuite names.
 func ValidatePaths(paths []string) (Result, error) {
+	return readPaths(paths, true)
+}
+
+// ReadPaths loads YAML and checks the schema. It does not check that a
+// TestSuite names a loaded ruleset. test, lint, diff, and validate call
+// model.ValidateLoaded after Terraform rulesets have been merged in.
+func ReadPaths(paths []string) (Result, error) {
+	return readPaths(paths, false)
+}
+
+func readPaths(paths []string, checkSuites bool) (Result, error) {
 	if len(paths) == 0 {
 		return Result{}, errors.New("at least one file or directory is required")
 	}
@@ -82,7 +94,9 @@ func ValidatePaths(paths []string) (Result, error) {
 			}
 		}
 	}
-	result.Diags = append(result.Diags, model.ValidateBundle(rulesets, suites)...)
+	if checkSuites {
+		result.Diags = append(result.Diags, model.ValidateBundle(rulesets, suites)...)
+	}
 	return result, nil
 }
 

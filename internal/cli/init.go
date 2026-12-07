@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/douglops/firerunner/internal/load"
 	"github.com/douglops/firerunner/internal/model"
 	"github.com/douglops/firerunner/internal/plan"
 	"github.com/douglops/firerunner/internal/scaffold"
@@ -153,34 +152,19 @@ func loadInitSource(from, zone, name string) ([]*model.Ruleset, []model.Diagnost
 	if _, err := os.Stat(from); err != nil {
 		return nil, nil, err
 	}
-	yamlPaths, tfPaths, err := splitConfigPaths([]string{from})
+	loaded, err := loadConfig([]string{from}, tfimport.Options{Name: name, ZoneName: zone}, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	var rulesets []*model.Ruleset
-	var diags []model.Diagnostic
-	if len(yamlPaths) > 0 {
-		result, err := load.ValidatePaths(yamlPaths)
-		if err != nil && (!strings.Contains(err.Error(), "no YAML") || len(tfPaths) == 0) {
-			return nil, nil, err
-		}
-		if err == nil {
-			rulesets = append(rulesets, result.Rulesets...)
-			diags = append(diags, result.Diags...)
-		}
+	_, tfPaths, err := splitConfigPaths([]string{from})
+	if err != nil {
+		return nil, nil, err
 	}
-	if len(tfPaths) > 0 {
-		imported, err := tfimport.ImportPaths(tfPaths, tfimport.Options{Name: name, ZoneName: zone})
-		if err != nil {
-			return nil, nil, err
-		}
-		rulesets = append(rulesets, imported.Rulesets...)
-		diags = append(diags, imported.Diags...)
-	}
+	rulesets := loaded.Rulesets
 	if err := applyInitIdentity(rulesets, zone, name, len(tfPaths) > 0); err != nil {
 		return nil, nil, err
 	}
-	diags = appendUniqueDiags(diags, model.ValidateBundle(rulesets, nil))
+	diags := appendUniqueDiags(loaded.Diags, model.ValidateLoaded(rulesets, nil, ""))
 	return rulesets, diags, nil
 }
 

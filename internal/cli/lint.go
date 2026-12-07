@@ -3,10 +3,8 @@ package cli
 import (
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/douglops/firerunner/internal/lint"
-	"github.com/douglops/firerunner/internal/load"
 	"github.com/douglops/firerunner/internal/model"
 	"github.com/douglops/firerunner/internal/plan"
 	"github.com/douglops/firerunner/internal/tfimport"
@@ -86,29 +84,9 @@ func planFindings(rulesets []*model.Ruleset) []lint.Finding {
 }
 
 func loadRulesets(paths []string) ([]*model.Ruleset, []model.Diagnostic, error) {
-	yamlPaths, tfPaths, err := splitConfigPaths(paths)
+	result, err := loadConfig(paths, tfimport.Options{}, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	var rulesets []*model.Ruleset
-	var diags []model.Diagnostic
-	if len(yamlPaths) > 0 {
-		result, err := load.ValidatePaths(yamlPaths)
-		if err != nil && (!strings.Contains(err.Error(), "no YAML") || len(tfPaths) == 0) {
-			return nil, nil, err
-		}
-		if err == nil {
-			rulesets = append(rulesets, result.Rulesets...)
-			diags = append(diags, result.Diags...)
-		}
-	}
-	if len(tfPaths) > 0 {
-		imported, err := tfimport.ImportPaths(tfPaths, tfimport.Options{})
-		if err != nil {
-			return nil, nil, err
-		}
-		rulesets = append(rulesets, imported.Rulesets...)
-		diags = append(diags, imported.Diags...)
-	}
-	return rulesets, diags, nil
+	return result.Rulesets, result.Diags, nil
 }
