@@ -523,6 +523,8 @@ M2 parses HCL with `hashicorp/hcl/v2`. It does not run Terraform and does not ca
 
 Unresolvable `var`, `local`, module output, or data source: the expression text stays as written, one `unresolved` entry is added with `marker: unknown`, and import prints a warning. The value is not guessed. A `dynamic` block or `for` expression that depends on an unresolved value makes that rule list `unknown` rather than a partial expansion.
 
+A multi-element `action_parameters` list, and more than one `action_parameters` block, warn the same way a multi-element `ratelimit` list does. The elements are not merged and the parameters are not guessed. The rule is marked `unknown`, so a test that evaluates it is inconclusive.
+
 The v5 upgrade guide does not document `cloudflare_firewall_rule` or `cloudflare_rate_limit`. The importer treats them as v4 syntax when it sees them. M2 adds an optional `legacy` object if a raw field has nowhere to live; v1 does not have that object yet.
 
 ## Engine semantics

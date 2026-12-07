@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `firerunner test`, `lint`, `diff`, and `validate` check a TestSuite after YAML and Terraform rulesets are both loaded. A suite whose `spec.ruleset` matches none of them is bound to the only loaded ruleset, with a warning, so `firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml` passes. `firerunner test --ruleset NAME` binds every suite to that ruleset when more than one was loaded. A suite that names `shop.v5` matches the imported file with no warning.
 - A rate-limit rule whose expression is conclusively false is a non-match even when its counting expression is unknown, such as `http.response.code eq 401` on a request that sets no response. A case or step may set `response.code` (100–599) so that counting expression can be conclusive. The field is optional and `apiVersion` stays `firerunner/v1`.
+- Terraform import warns when `action_parameters` is a list of more than one element, or more than one block, and marks the rule `unknown` instead of dropping the parameters. A test that evaluates the rule is inconclusive.
 
 ## [0.2.0] - 2026-12-07
 

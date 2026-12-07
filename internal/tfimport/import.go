@@ -303,6 +303,13 @@ func ruleFromBag(address string, index int, b *bag, src []byte) (model.Rule, []m
 	if ap, ds := actionParams(b); ap != nil || len(ds) > 0 {
 		rule.ActionParameters = ap
 		diags = append(diags, ds...)
+		if ap == nil {
+			rule.Unresolved = append(rule.Unresolved, model.Unresolved{
+				Ref:     "action_parameters",
+				Marker:  model.MarkerUnknown,
+				Message: "action_parameters has more than one list element and was not guessed",
+			})
+		}
 	}
 	if lg, ok := nestedOne(b, "logging"); ok {
 		switch {
@@ -340,6 +347,9 @@ func actionParams(b *bag) (*model.ActionParameters, []model.Diagnostic) {
 	nb, ok := nestedOne(b, "action_parameters")
 	if !ok {
 		return nil, nil
+	}
+	if nb.unknownList {
+		return nil, []model.Diagnostic{nb.at(model.SevWarning, "action_parameters has more than one list element; elements are not merged and the value is unknown")}
 	}
 	ap := &model.ActionParameters{}
 	var diags []model.Diagnostic

@@ -99,7 +99,7 @@ spec:
 
 ## Terraform
 
-`firerunner import` reads provider v4 blocks and v5 lists, plus legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit`. A value that cannot be reduced stays as written and is marked `unknown`. HCL has a zone id, not a hostname, so pass `--zone` when you want `spec.zone.name` to be the hostname.
+`firerunner import` reads provider v4 blocks and v5 lists, plus legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit`. A value that cannot be reduced stays as written and is marked `unknown`. A multi-element `action_parameters` list warns, does not guess the parameters, and marks the rule `unknown`, so a test that evaluates it is inconclusive. HCL has a zone id, not a hostname, so pass `--zone` when you want `spec.zone.name` to be the hostname.
 
 ```sh
 ./bin/firerunner import --zone shop.example.com testdata/terraform/shop.v5.tf

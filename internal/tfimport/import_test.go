@@ -242,6 +242,103 @@ func TestCfTerraformingFields(t *testing.T) {
 	}
 }
 
+func TestActionParametersListIsUnknown(t *testing.T) {
+	multi := `
+resource "cloudflare_ruleset" "skip" {
+  zone_id = "0da42c8d2132a9ddaf714f9e7c920711"
+  name    = "default"
+  kind    = "zone"
+  phase   = "http_request_firewall_custom"
+  rules = [{
+    ref        = "multi"
+    expression = "true"
+    action     = "skip"
+    action_parameters = [
+      { ruleset = "current" },
+      { phase = "http_ratelimit" }
+    ]
+  }]
+}
+`
+	got := importHCL(t, multi)
+	if !strings.Contains(join(got.Diags), "action_parameters has more than one list element") {
+		t.Fatalf("diagnostics:\n%s", join(got.Diags))
+	}
+	rule := got.Rulesets[0].Spec.Phases[0].Entrypoints[0].Rules[0]
+	if rule.Action != "skip" || rule.ActionParameters != nil {
+		t.Fatalf("params were kept: %+v", rule.ActionParameters)
+	}
+	if len(rule.Unresolved) == 0 || rule.Unresolved[0].Marker != model.MarkerUnknown || rule.Unresolved[0].Ref != "action_parameters" {
+		t.Fatalf("unresolved %+v", rule.Unresolved)
+	}
+	suite := &model.TestSuite{
+		Metadata: model.Metadata{Name: "s"},
+		Spec: model.TestSuiteSpec{
+			Ruleset: got.Rulesets[0].Metadata.Name,
+			Cases: []model.Case{{
+				Name:    "evaluates the skip",
+				Request: &model.Request{Method: "GET", URL: "https://shop.example.com/"},
+				Expect:  &model.Expectation{Action: "allow"},
+			}},
+		},
+	}
+	rep := engine.Run(got.Rulesets, []*model.TestSuite{suite})
+	if rep.Inconclusive != 1 || rep.Passed != 0 {
+		t.Fatalf("report\n%s", engine.Format(rep))
+	}
+
+	one := `
+resource "cloudflare_ruleset" "skip" {
+  zone_id = "0da42c8d2132a9ddaf714f9e7c920711"
+  name    = "default"
+  kind    = "zone"
+  phase   = "http_request_firewall_custom"
+  rules = [{
+    ref        = "one"
+    expression = "true"
+    action     = "skip"
+    action_parameters = [{ ruleset = "current" }]
+  }]
+}
+`
+	got = importHCL(t, one)
+	if strings.Contains(join(got.Diags), "more than one list element") {
+		t.Fatalf("one element warned:\n%s", join(got.Diags))
+	}
+	kept := got.Rulesets[0].Spec.Phases[0].Entrypoints[0].Rules[0]
+	if kept.ActionParameters == nil || kept.ActionParameters.Ruleset != "current" || len(kept.Unresolved) != 0 {
+		t.Fatalf("one element %+v unresolved %+v", kept.ActionParameters, kept.Unresolved)
+	}
+
+	blocks := `
+resource "cloudflare_ruleset" "skip" {
+  zone_id = "0da42c8d2132a9ddaf714f9e7c920711"
+  name    = "default"
+  kind    = "zone"
+  phase   = "http_request_firewall_custom"
+  rules {
+    ref        = "blocks"
+    expression = "true"
+    action     = "skip"
+    action_parameters {
+      ruleset = "current"
+    }
+    action_parameters {
+      phase = "http_ratelimit"
+    }
+  }
+}
+`
+	got = importHCL(t, blocks)
+	if !strings.Contains(join(got.Diags), "action_parameters has more than one list element") {
+		t.Fatalf("blocks diagnostics:\n%s", join(got.Diags))
+	}
+	blocked := got.Rulesets[0].Spec.Phases[0].Entrypoints[0].Rules[0]
+	if blocked.ActionParameters != nil || len(blocked.Unresolved) == 0 {
+		t.Fatalf("blocks params %+v unresolved %+v", blocked.ActionParameters, blocked.Unresolved)
+	}
+}
+
 func TestImportEdgeForms(t *testing.T) {
 	flattened := `
 resource "cloudflare_ruleset" "block" {
