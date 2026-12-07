@@ -57,4 +57,4 @@ release:
 
     Notes are in [CHANGELOG.md](https://github.com/douglops/firerunner/blob/{{ .Tag }}/CHANGELOG.md).
   footer: |
-    Firerunner evaluates configuration offline. It does not call the Cloudflare API.
+    Firerunner evaluates configuration offline unless you opt in with `firerunner test --live`. The GitHub Action has no live-mode input.

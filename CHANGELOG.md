@@ -1,16 +1,22 @@
 # Changelog
 
-## Unreleased
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-07
 
 ### Added
 
 - `firerunner diff` compares a base and a head ruleset from a path or a git revision, including YAML and Terraform. It lists added, removed, and modified rules, shadowed or dead rules that lint newly reports, and every test case whose final action or deciding rule changed. `--probes` replays the cases `init --from` would write, except skipped TODO placeholders. `--format` is text, markdown, or json. `--junit` and `--sarif` use the existing report shapes. `--trace` includes the offline traces. Exit 0 when no verdict changed. Exit 3 with `--fail-on-change` when one did. See [docs/DESIGN.md](docs/DESIGN.md#behavior-diff).
-- The composite Action accepts `pr-summary: true`. On a pull request it diffs the base commit against `HEAD`, writes the markdown to the step summary, and updates one sticky comment. A fork pull request keeps the step summary and does not call the comment API. `command: diff` runs the same comparison on paths. The Action still has no live-mode input.
-- `firerunner init` writes a commented ruleset, a passing test suite, a `scope.yaml` allowlist template, and `.github/workflows/firerunner.yml`. The workflow pins `douglops/firerunner@v0.1.1`, does not run live mode, and does not contain a token. `scope.yaml` is not loaded by `validate`, `test`, or `lint`.
+- The composite Action accepts `pr-summary: true`. On a pull request it diffs the base commit against `HEAD`, writes the markdown to the step summary, and updates one sticky comment. A fork pull request keeps the step summary and does not call the comment API. `command: diff` runs the same comparison on paths. Callers pin `douglops/firerunner@v0.2.0`. The Action still has no live-mode input.
+- `firerunner init` writes a commented ruleset, a passing test suite, a `scope.yaml` allowlist template, and `.github/workflows/firerunner.yml`. The workflow pins `douglops/firerunner@v0.2.0`, does not run live mode, and does not contain a token. `scope.yaml` is not loaded by `validate`, `test`, or `lint`.
 - `firerunner init --from` reads a ruleset, a Terraform file or directory, or a cf-terraforming export and drafts a matching request per rule, plus a near miss when that is feasible. A request it cannot synthesize is a skipped case with a `TODO`, not a guess. Skipped cases do not fail `firerunner test`. Rate-limit rules become sequences. `--free-plan` writes period 10 and does not rewrite rules passed to `--from`.
 - `firerunner validate --plan free` warns, and `firerunner lint --plan free` reports heuristic findings, for four refusals observed on a Cloudflare Free zone: the `log` action, `cf.bot_management.score`, a rate-limit `period` other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. That list is not a complete plan matrix.
 - Test cases may set `skip: true`. `firerunner test` records them and does not evaluate them. Live mode does not send them.
-
 - Opt-in live mode on `firerunner test --live`. It deploys zone entry points to a zone you name, replays each test request, and reports the expected action, the offline verdict, and the live outcome. Divergence is separate from an expectation failure, including in JUnit. `--dry-run` prints the plan and sends nothing. The zone is snapshotted and restored, including after a failure or an interrupt. The token is `CLOUDFLARE_API_TOKEN` only. The GitHub Action stays offline. See [docs/DESIGN.md](docs/DESIGN.md#live-mode).
 
 ### Changed
@@ -18,7 +24,7 @@
 - When no firewall event arrives within `--event-wait` and the HTTP response shows no block or challenge, a live outcome is `allow` only if the expectation and the offline verdict are both a plain `allow`. Log and skip, including an offline allow that came from a skip, are inconclusive (`no event observed`) so a late event is not reported as a match or a divergence.
 - Live snapshot and deploy only touch zone phases the ruleset would write. A missing entry point (`404` or error code 10003) is an empty snapshot. An unknown phase is skipped instead of aborting the run, and a refused PUT restores phases already written and names the phase, the rules, and Cloudflare's message. `--skip-unsupported` drops the refused rules and marks cases those rules decided inconclusive.
 
-## v0.1.1
+## [0.1.1] - 2026-12-06
 
 ### Fixed
 
@@ -29,7 +35,7 @@
 
 - Marketplace branding and author in `action.yml`.
 
-## v0.1.0
+## [0.1.0] - 2026-12-06
 
 First public release. Offline evaluation of stacked Cloudflare WAF configuration, milestones M0 through M4 in [docs/ROADMAP.md](docs/ROADMAP.md). Live mode (M5) is not included. There is no Cloudflare API client and no token flag.
 
@@ -65,3 +71,8 @@ First public release. Offline evaluation of stacked Cloudflare WAF configuration
 - Apache License, Version 2.0. Copyright 2024-2026 Doug Oliveira (douglops).
 
 Work merged for this release: #1, #2, #3, #4, #6, #7, #8, #9, #10, #11, #12, #14, #15, and #16.
+
+[Unreleased]: https://github.com/douglops/firerunner/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/douglops/firerunner/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/douglops/firerunner/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/douglops/firerunner/releases/tag/v0.1.0

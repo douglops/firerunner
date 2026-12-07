@@ -19,7 +19,7 @@ type File struct {
 const DocZoneID = "0123456789abcdef0123456789abcdef"
 
 // ActionRef is the composite Action pin init writes. It matches the README.
-const ActionRef = "douglops/firerunner@v0.1.1"
+const ActionRef = "douglops/firerunner@v0.2.0"
 
 // CheckoutRef is the actions/checkout pin used by this repository's CI.
 const CheckoutRef = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4"
