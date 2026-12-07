@@ -1,0 +1,42 @@
+# Short suite for the shop ruleset, used by the terminal demo.
+# The homepage expectation is wrong on purpose so the recording shows FAIL.
+apiVersion: firerunner/v1
+kind: TestSuite
+metadata:
+  name: stacked-demo
+spec:
+  ruleset: shop-example
+  cases:
+    - name: healthcheck from the office range is skipped
+      request:
+        method: GET
+        url: https://shop.example.com/healthz
+        ip: 203.0.113.10
+      expect:
+        action: allow
+        rule: skip-healthz
+        matched:
+          - skip-healthz
+    - name: scanner user agent on an admin path is blocked
+      request:
+        method: GET
+        url: https://shop.example.com/admin/config
+        ip: 203.0.113.40
+        headers:
+          user-agent: sqlmap/1.8
+      expect:
+        action: block
+        rule: block-scanners
+        matched:
+          - log-admin-probes
+          - block-scanners
+    - name: homepage is blocked
+      request:
+        method: GET
+        url: https://shop.example.com/
+        ip: 203.0.113.43
+        headers:
+          user-agent: Mozilla/5.0
+      expect:
+        action: block
+        rule: block-scanners

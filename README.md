@@ -11,6 +11,14 @@ Firerunner tells you what a stacked Cloudflare WAF configuration will do to a re
 
 Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The default is offline: `validate`, `test`, `import`, and `lint` do not call the Cloudflare API, do not read a dotenv file, and do not take a token. `firerunner test --live` is opt-in and is described below.
 
+## See it in action
+
+<p align="center"><img src="docs/demo/test.gif" alt="Terminal recording of firerunner test on the shop ruleset. The office health check passes because skip-healthz skips the later rules. A sqlmap request on /admin passes because block-scanners blocks it. A homepage that was expected to be blocked fails, and the trace shows the request was allowed." width="880"></p>
+
+The shop ruleset, with one expectation that is wrong on purpose. `skip-healthz` skips the rest of the custom ruleset, rate limiting, and managed rules. An admin scanner is logged and then `block-scanners` blocks it. The homepage does not match that rule, so the case fails and the trace stays on screen.
+
+Lint, init, diff, a cf-terraforming import, and a live `--dry-run` are in [docs/demo/README.md](docs/demo/README.md). `make demos` records them again. The live recording uses the documentation zone id and sends nothing.
+
 ## Status
 
 | Command | What it does |
@@ -284,9 +292,10 @@ make test
 make vet
 make lint
 make schema
+make demos
 ```
 
-`make schema` rewrites `schema/firerunner-v1.schema.json` from the Go types. `go test` fails if that file drifts.
+`make schema` rewrites `schema/firerunner-v1.schema.json` from the Go types. `go test` fails if that file drifts. `make demos` rebuilds the GIFs in [docs/demo/](docs/demo/README.md). It needs [VHS](https://github.com/charmbracelet/vhs) 0.10.0, ttyd, ffmpeg, and gifsicle.
 
 ```sh
 docker build -t firerunner .
