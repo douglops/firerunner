@@ -659,7 +659,7 @@ The composite Action input `pr-summary: true` runs this on `pull_request` only. 
 - `ruleset.yaml`, a commented custom rule, a skip of the current ruleset, and a login rate limit. `--free-plan` sets `period: 10`. The default period is 60.
 - `tests.yaml`, cases that `firerunner test` passes, including a rate-limit sequence. The comparison is the engine's strict greater-than, so a threshold of 2 trips on the 3rd request.
 - `scope.yaml`, a live-mode allowlist using the documentation zone id from the README. It is not a `firerunner/v1` document. The loader skips the filenames `scope.yaml` and `scope.yml`.
-- `.github/workflows/firerunner.yml`, the composite Action pinned at `douglops/firerunner@v0.2.1`. The Action has no live input, so the workflow cannot send traffic. A comment shows `CLOUDFLARE_API_TOKEN` only as `${{ secrets.CLOUDFLARE_API_TOKEN }}`. The file does not set that variable.
+- `.github/workflows/firerunner.yml`, the composite Action pinned at `douglops/firerunner@v0.2.2`. The Action has no live input, so the workflow cannot send traffic. A comment shows `CLOUDFLARE_API_TOKEN` only as `${{ secrets.CLOUDFLARE_API_TOKEN }}`. The file does not set that variable.
 
 `--force` is required to overwrite any of those files. The command does not read or write a token.
 

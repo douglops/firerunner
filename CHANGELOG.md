@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-07
+
 ### Added
 
-- `firerunner version` uses `runtime/debug.ReadBuildInfo` when the linker did not set a version. `go install github.com/douglops/firerunner/cmd/firerunner@v0.2.1` prints the module version, and the short VCS revision when the build recorded one. GoReleaser still sets `-X github.com/douglops/firerunner/internal/cli.Version`. The Dockerfile build takes the same ldflag through `VERSION` (default `dev`).
+- `firerunner version` uses `runtime/debug.ReadBuildInfo` when the linker did not set a version. `go install github.com/douglops/firerunner/cmd/firerunner@v0.2.2` prints the module version, and the short VCS revision when the build recorded one. GoReleaser still sets `-X github.com/douglops/firerunner/internal/cli.Version`. The Dockerfile build takes the same ldflag through `VERSION` (default `dev`).
 - The README has an Install section: Go 1.26.11, release archives with `checksums.txt`, `go install`, Docker, and the composite Action.
 - Examples and the `ruleset.yaml` and `tests.yaml` files from `firerunner init` start with a `yaml-language-server` modeline. The schema `$id` is `https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json`.
 
@@ -98,7 +100,8 @@ First public release. Offline evaluation of stacked Cloudflare WAF configuration
 
 Work merged for this release: #1, #2, #3, #4, #6, #7, #8, #9, #10, #11, #12, #14, #15, and #16.
 
-[Unreleased]: https://github.com/douglops/firerunner/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/douglops/firerunner/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/douglops/firerunner/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/douglops/firerunner/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/douglops/firerunner/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/douglops/firerunner/compare/v0.1.0...v0.1.1

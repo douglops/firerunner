@@ -109,7 +109,7 @@ goreleaser check
 goreleaser release --snapshot --clean
 ```
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes archives, `checksums.txt`, and SBOMs. The Action usage example in the README is `douglops/firerunner@v0.2.1`.
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes archives, `checksums.txt`, and SBOMs. The Action usage example in the README is `douglops/firerunner@v0.2.2`.
 
 ## Skills
 
