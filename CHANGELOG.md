@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
 ### Fixed
 
 - `firerunner test`, `lint`, `diff`, and `validate` check a TestSuite after YAML and Terraform rulesets are both loaded. A suite whose `spec.ruleset` matches none of them is bound to the only loaded ruleset, with a warning, so `firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml` passes. `firerunner test --ruleset NAME` binds every suite to that ruleset when more than one was loaded. A suite that names `shop.v5` matches the imported file with no warning.
@@ -80,7 +82,8 @@ First public release. Offline evaluation of stacked Cloudflare WAF configuration
 
 Work merged for this release: #1, #2, #3, #4, #6, #7, #8, #9, #10, #11, #12, #14, #15, and #16.
 
-[Unreleased]: https://github.com/douglops/firerunner/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/douglops/firerunner/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/douglops/firerunner/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/douglops/firerunner/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/douglops/firerunner/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/douglops/firerunner/releases/tag/v0.1.0

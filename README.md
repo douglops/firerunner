@@ -155,7 +155,7 @@ The login sequence ends like this. The same warning is also printed on stderr.
 | `ruleset.yaml` | A commented custom rule, a skip, and a login rate limit. `firerunner test` on the directory passes |
 | `tests.yaml` | The cases for that ruleset |
 | `scope.yaml` | A live-mode allowlist template. `validate`, `test`, `lint`, and `diff` do not load this filename |
-| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.2.0`. Live mode stays off. A token is not stored in the file |
+| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.2.1`. Live mode stays off. A token is not stored in the file |
 
 `--free-plan` is the same project with rate-limit `period: 10`. A Cloudflare Free zone refused the `log` action, the field `cf.bot_management.score`, any rate-limit period other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. `firerunner lint --plan free` reports those as heuristic findings. `firerunner validate --plan free` prints the same checks as warnings and still exits 0. The list is not a complete plan matrix.
 
@@ -213,7 +213,7 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: douglops/firerunner@v0.2.0
+- uses: douglops/firerunner@v0.2.1
   with:
     command: test
     paths: examples
@@ -228,7 +228,7 @@ steps:
   - uses: actions/checkout@v4
     with:
       fetch-depth: 0
-  - uses: douglops/firerunner@v0.2.0
+  - uses: douglops/firerunner@v0.2.1
     with:
       pr-summary: true
       paths: examples
