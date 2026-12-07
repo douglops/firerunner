@@ -1,0 +1,5 @@
+# Documentation zone only. Demos pass --dry-run and do not call Cloudflare.
+zones:
+  - id: "0123456789abcdef0123456789abcdef"
+    hostnames:
+      - waf-test.example.com
