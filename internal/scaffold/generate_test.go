@@ -3,6 +3,7 @@ package scaffold
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -79,6 +80,13 @@ func TestTestsForShop(t *testing.T) {
 	}
 	if stats.Cases == 0 || stats.Skipped == 0 {
 		t.Fatalf("stats %+v\n%s", stats, yaml)
+	}
+	for _, suite := range ProbeSuites(result.Rulesets) {
+		for _, cs := range suite.Spec.Cases {
+			if !strings.Contains(yaml, strconv.Quote(cs.Name)) {
+				t.Fatalf("probe %q is not in the init YAML", cs.Name)
+			}
+		}
 	}
 	dir := t.TempDir()
 	rules, err := os.ReadFile(filepath.Join("..", "..", "examples", "shop.ruleset.yaml"))

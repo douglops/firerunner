@@ -20,8 +20,9 @@ Custom rules, rate limiting rules, managed rulesets and their overrides, and ski
 | `firerunner import` | Reads Terraform HCL and writes v1 YAML. `test` and `lint` also load `.tf` files in the paths you pass |
 | `firerunner lint` | Reports unreachable, shadowed, overlapping, and over-broad rules. `--sarif` writes SARIF. Each finding is `proven` or `heuristic`. `--plan free` adds Free-plan refusals |
 | `firerunner init` | Writes a starter project, or drafts tests from a ruleset or Terraform export. `--free-plan` avoids features a Free plan refuses |
+| `firerunner diff` | Compares two rulesets and the same test traffic. Lists rule edits, new shadowed or dead rules, and cases whose action or deciding rule changed |
 
-Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, and a live divergence is not a success), **1** a failed or inconclusive test, a live divergence, a live restore failure, a lint finding, or a schema or semantic error, **2** usage, a refused live-mode guardrail, or another configuration error.
+Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, and a live divergence is not a success; `diff` exits 0 when no verdict changed), **1** a failed or inconclusive test, a live divergence, a live restore failure, a lint finding, or a schema or semantic error, **2** usage, a refused live-mode guardrail, or another configuration error, **3** `diff --fail-on-change` when a verdict changed.
 
 ## Quickstart
 
@@ -34,6 +35,7 @@ go build -o bin/firerunner ./cmd/firerunner
 ./bin/firerunner validate examples
 ./bin/firerunner test examples
 ./bin/firerunner lint examples
+./bin/firerunner diff --base main --head HEAD examples
 ```
 
 `firerunner test examples` passes. The login sequence warns, and still passes, because the 5th POST would have been challenged if the comparison were `>=` instead of `>`.
@@ -162,11 +164,48 @@ warning: case "sixth login POST in a minute is rate limited" would differ if the
 
 A wrong expectation exits 1 and prints the trace: which rules matched, which were skipped, and the final action.
 
+## Diff
+
+`firerunner diff` loads a base ruleset and a head ruleset, then plays the same requests on both. `--base` and `--head` are a directory or file, a git revision, or `revision:path`. A path that exists is read from disk. A bare revision needs repository paths after the flags; those paths are read with `git show`. YAML and Terraform both load. The command does not call Cloudflare.
+
+```sh
+./bin/firerunner diff --base main --head HEAD examples
+./bin/firerunner diff --base testdata/diff/base --head testdata/diff/head testdata/diff/traffic.yaml
+./bin/firerunner diff --base ruleset.yaml --head ruleset.yaml --probes --format markdown
+```
+
+The report lists rules that were added, removed, or edited (expression, action, enabled, rate limit, phase, or order among rules that exist on both sides). It also lists shadowed or unreachable rules that `firerunner lint` reports on the head and did not report on the base. A case is listed when its final action or deciding rule changes. `--trace` adds the offline traces. `--probes` replays the cases `init --from` would write, except skipped TODO placeholders. `--format` is `text`, `markdown`, or `json`. `--junit` records verdict changes as failures. `--sarif` uses the same SARIF shape as lint.
+
+Exit 0 when no verdict changed, even if rules were edited. Exit 3 when a verdict changed and `--fail-on-change` is set. Exit 1 is an invalid document. Exit 2 is usage. `testdata/diff` is the fixture: nikto and `/admin` change verdict, and `dead-admin` is newly shadowed.
+
+`--format markdown` is the sticky pull-request comment. The verdict table stays visible. Rule edits and new lint findings sit in collapsible sections.
+
+```markdown
+<!-- firerunner-diff -->
+## Firerunner diff
+
+Offline comparison of `testdata/diff/base` and `testdata/diff/head`. No Cloudflare request was sent.
+
+| | |
+| --- | ---: |
+| Rules added | 2 |
+| Rules removed | 1 |
+| Rules modified | 1 |
+| Newly shadowed or dead | 1 |
+| Cases compared | 4 |
+| Verdicts changed | 2 |
+
+| Case | Base | Head |
+| --- | --- | --- |
+| shop-diff-traffic / admin path | allow | block by block-admin |
+| shop-diff-traffic / nikto reaches the origin on the base | allow | block by block-scanners |
+```
+
 ## CI
 
-`.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set.
+`.github/workflows/ci.yml` runs `go vet`, `go test`, short fuzz targets, `govulncheck`, and golangci-lint. The action workflow runs this repository's composite action on `examples/` and uploads SARIF to code scanning when the repository is public or `FIRERUNNER_CODE_SCANNING` is set. It also runs `diff` on `testdata/diff` and, on pull requests, posts the examples summary.
 
-The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out and does not call Cloudflare. `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA.
+The composite action in `action.yml` has no live-mode input. It builds the binary from the ref GitHub checks out and does not call Cloudflare. `pr-summary: true` diffs the pull request base against `HEAD`, writes `$GITHUB_STEP_SUMMARY`, and updates one comment marked `<!-- firerunner-diff -->`. A fork pull request skips the comment and keeps the step summary. The job needs `pull-requests: write`. `.goreleaser.yaml` builds the release archives, and `.github/workflows/release.yml` publishes them to GitHub Releases when a `v*` tag is pushed. Workflows in this repository pin third-party Actions by commit SHA.
 
 ```yaml
 - uses: actions/checkout@v4
@@ -177,7 +216,23 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
     junit: firerunner-junit.xml
 ```
 
-`command` is `test` or `lint`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set.
+`v0.1.1` does not include `diff` or `pr-summary`. Those inputs are in this tree until the next tag:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+steps:
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0
+  - uses: douglops/firerunner@<ref>
+    with:
+      pr-summary: true
+      paths: examples
+```
+
+`command` is `test`, `lint`, or `diff`. `junit` and `sarif` are optional paths. The action uploads those files as artifacts when they are set. `pr-summary` runs only on `pull_request`. `base` and `head` override the commits. `fail-on-change` exits 3 when a verdict changed. `probes` adds the `init --from` cases.
 
 ## Limitations
 

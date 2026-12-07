@@ -71,3 +71,40 @@ jobs:
         uses: github/codeql-action/upload-sarif@9418214df1f2c4b8128c770156c409013b07d6b9 # v3
         with:
           sarif_file: firerunner.sarif
+  diff-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: diff
+        continue-on-error: true
+        uses: ./.
+        with:
+          command: diff
+          base: testdata/diff/base
+          head: testdata/diff/head
+          paths: testdata/diff/traffic.yaml
+          junit: diff-junit.xml
+          sarif: diff.sarif
+          fail-on-change: true
+      - name: The fixture verdict change is reported and fails the check
+        shell: bash
+        run: |
+          test "${{ steps.diff.outcome }}" = "failure"
+          test -f diff-junit.xml
+          test -f diff.sarif
+          grep -q "nikto reaches the origin on the base" diff-junit.xml
+          grep -q "behavior-changed" diff.sarif
+  pr-summary:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: ./.
+        with:
+          pr-summary: true
+          paths: examples

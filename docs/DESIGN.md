@@ -18,7 +18,7 @@ Terraform (HCL, M2) ───┘              ▲
 
 | Piece | Package, when it exists | Role |
 | --- | --- | --- |
-| CLI | `cmd/firerunner`, `internal/cli` | `validate` (M0), `test` (M1), `import` (M2), `lint` (M3) |
+| CLI | `cmd/firerunner`, `internal/cli` | `validate` (M0), `test` (M1), `import` (M2), `lint` (M3), `diff` |
 | Loader | `internal/load` | YAML, JSON Schema, source positions |
 | Model | `internal/model` | The types below, plus cross-field checks |
 | Schema | `schema/firerunner-v1.schema.json` | Generated from the Go types |
@@ -616,9 +616,10 @@ M3 labels every finding `proven` or `heuristic`. A heuristic is never reported a
 
 | Code | When |
 | --- | --- |
-| 0 | Validation succeeded, and every test case passed. Warnings may have been printed. `inconclusive` is not a pass. A live divergence is not a pass |
+| 0 | Validation succeeded, and every test case passed. Warnings may have been printed. `inconclusive` is not a pass. A live divergence is not a pass. `firerunner diff` also exits 0 when no verdict changed |
 | 1 | A schema error, a semantic error, a failed test, an inconclusive test, a live divergence, a live run that could not be restored, or a lint finding the action is configured to fail on |
 | 2 | Usage error, missing path, refused live-mode guardrail, or a command that is not implemented yet |
+| 3 | `firerunner diff --fail-on-change` when a final action or deciding rule changed. Without the flag the same report exits 0 |
 
 M0 prints diagnostics to stderr and a one-line summary to stdout. M4 adds:
 
@@ -627,6 +628,22 @@ M0 prints diagnostics to stderr and a one-line summary to stdout. M4 adds:
 - a composite GitHub Action that runs the binary, uploads both reports, and does not accept a live-mode input
 
 The M0 GitHub workflow only builds and tests the Go module.
+
+## Behavior diff
+
+`firerunner diff` compares two snapshots of the same offline model. It does not call Cloudflare and it does not decide a new ruleset-engine behavior. The verdicts are whatever `firerunner test` would compute for those requests. A case changes when the final action or the deciding rule changes on any step, including when one side is inconclusive. The deciding rule is the one [the runner already records](#what-the-runner-decides): the terminating rule, otherwise the last `log`, otherwise the last `skip` with action `allow`.
+
+`--base` and `--head` each name a filesystem path, a git revision, or `revision:path`. A path that exists wins over a revision of the same name. A bare revision reads the following paths from that commit with `git show` (`git ls-tree` plus `git show rev:path`). A worktree is used only when `git show` cannot list the tree, and it is removed before the command returns. YAML and `.tf` files are loaded. `scope.yaml` is still not a ruleset.
+
+Rules match by `ref` inside a ruleset name. When each side has one ruleset and the names differ, they are one renamed pair. Expression, action (including skip and execute parameters), enabled, rate-limit parameters, and phase are compared as written. Order changes only when the sequence of refs that exist on both sides, inside the same phase and entry point, changes. A rule inserted at the top does not mark every later rule as reordered.
+
+Shadowed and dead rules are the existing lint ids `shadowed-by-true`, `shadowed-same-expression`, `unreachable-disabled`, `unreachable-skip`, and `empty-expression`. A finding is listed when the head has it for that ref and the base does not. Overlap and over-broad skips are not part of this list.
+
+Traffic is every non-skipped case in suites loaded with either snapshot, plus extra suite paths when base and head are not bare revisions. `--probes` adds the cases [`init --from`](#init) would write. Skipped TODO cases are not replayed; the placeholder request is not a claim that it matches. The rate-limit window is the case or suite window, otherwise fixed, which is the same choice `firerunner test` makes.
+
+`--format markdown` is the pull-request comment: a count table, the verdict changes, and `<details>` for rule edits and new lint findings. `--trace` puts the offline trace in the text, the markdown details, the JSON, and the JUnit body. `--junit` failures are verdict changes. `--sarif` reuses the lint SARIF writer. Rule and verdict ids are heuristic. New lint findings keep their proven or heuristic label. The process exit stays 0 unless `--fail-on-change` is set, so a comment can show a change without failing the check.
+
+The composite Action input `pr-summary: true` runs this on `pull_request` only. It writes the markdown to `$GITHUB_STEP_SUMMARY` and updates one issue comment whose body contains `<!-- firerunner-diff -->`, using `GITHUB_TOKEN`. A fork pull request, or a comment API error, leaves the step summary and does not fail the job for that reason. The Action still has no live-mode input.
 
 ## Init
 

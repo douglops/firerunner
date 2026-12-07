@@ -1,24 +1,46 @@
 name: Firerunner
-description: Offline tests and lint for stacked Cloudflare WAF configuration
+description: Offline tests, lint, and pull request diffs for stacked Cloudflare WAF configuration
 author: Doug Oliveira
 branding:
   icon: shield
   color: orange
 inputs:
   command:
-    description: test or lint
-    required: true
+    description: test, lint, or diff. Optional when pr-summary is true.
+    required: false
+    default: ""
   paths:
-    description: Files or directories to read
-    required: true
+    description: Files or directories to read. For diff and pr-summary, repository paths compared on both sides when base and head are revisions, or extra test suites when base and head are directories.
+    required: false
+    default: ""
   junit:
-    description: Write JUnit XML from test to this path
+    description: Write JUnit XML from test, or verdict changes from diff, to this path
     required: false
     default: ""
   sarif:
-    description: Write SARIF from lint to this path
+    description: Write SARIF from lint, or from diff, to this path
     required: false
     default: ""
+  pr-summary:
+    description: On pull_request, diff the base commit against HEAD for paths, write the markdown to the step summary, and update one sticky comment. Fork pull requests only write the step summary. Never calls Cloudflare.
+    required: false
+    default: "false"
+  base:
+    description: For diff, the base path or git revision. On a pull request with pr-summary, defaults to the pull request base SHA.
+    required: false
+    default: ""
+  head:
+    description: For diff, the head path or git revision. On a pull request with pr-summary, defaults to HEAD.
+    required: false
+    default: ""
+  fail-on-change:
+    description: Exit 3 when a verdict changed. Default false, so a pull request comment does not fail the check.
+    required: false
+    default: "false"
+  probes:
+    description: Also replay the cases firerunner init --from would write, except skipped TODO placeholders.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -29,27 +51,207 @@ runs:
         cache-dependency-path: ${{ github.action_path }}/go.sum
     - name: Run firerunner
       shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         # Build from the action's own checkout, not the caller's workspace.
+        # Offline only: this step does not deploy rules or read a Cloudflare token.
         (cd "${GITHUB_ACTION_PATH}" && go build -o "${RUNNER_TEMP}/firerunner" ./cmd/firerunner)
-        args=()
-        if [ "${{ inputs.command }}" = "test" ] && [ -n "${{ inputs.junit }}" ]; then
-          args+=(--junit "${{ inputs.junit }}")
+        bin="${RUNNER_TEMP}/firerunner"
+        command="${{ inputs.command }}"
+        paths="${{ inputs.paths }}"
+        summary="${{ inputs.pr-summary }}"
+        if [ -z "$command" ] && [ "$summary" != "true" ]; then
+          echo "firerunner action: set command (test, lint, or diff) or pr-summary: true" >&2
+          exit 2
         fi
-        if [ "${{ inputs.command }}" = "lint" ] && [ -n "${{ inputs.sarif }}" ]; then
-          args+=(--sarif "${{ inputs.sarif }}")
+        case "$command" in
+          ""|test|lint|diff) ;;
+          *)
+            echo "firerunner action: command must be test, lint, or diff" >&2
+            exit 2
+            ;;
+        esac
+        if { [ "$command" = "test" ] || [ "$command" = "lint" ]; } && [ -z "$paths" ]; then
+          echo "firerunner action: paths is required" >&2
+          exit 2
         fi
-        "${RUNNER_TEMP}/firerunner" "${{ inputs.command }}" "${args[@]}" ${{ inputs.paths }}
+        if [ "$summary" = "true" ] && [ -z "$paths" ]; then
+          echo "firerunner action: pr-summary requires paths" >&2
+          exit 2
+        fi
+
+        post_comment() {
+          md="$1"
+          if ! command -v jq >/dev/null 2>&1; then
+            echo "::warning::jq is not installed; skipping the sticky comment"
+            return 0
+          fi
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::warning::GITHUB_TOKEN is empty; skipping the sticky comment"
+            return 0
+          fi
+          api="${GITHUB_API_URL:-https://api.github.com}"
+          pr="${{ github.event.pull_request.number }}"
+          marker="<!-- firerunner-diff -->"
+          id=""
+          page=1
+          while [ "$page" -le 10 ]; do
+            resp=$(curl -sS \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${api}/repos/${GITHUB_REPOSITORY}/issues/${pr}/comments?per_page=100&page=${page}") || return 1
+            id=$(printf '%s' "$resp" | jq -r --arg m "$marker" '[.[] | select(.user.login == "github-actions[bot]" or .user.type == "Bot") | select(.body | contains($m)) | .id] | first // empty') || return 1
+            if [ -n "$id" ]; then
+              break
+            fi
+            count=$(printf '%s' "$resp" | jq 'length')
+            if [ "${count:-0}" -lt 100 ]; then
+              break
+            fi
+            page=$((page + 1))
+          done
+          payload="${RUNNER_TEMP}/firerunner-comment.json"
+          jq -n --rawfile body "$md" '{body: $body}' > "$payload"
+          if [ -n "$id" ]; then
+            url="${api}/repos/${GITHUB_REPOSITORY}/issues/comments/${id}"
+            method=PATCH
+          else
+            url="${api}/repos/${GITHUB_REPOSITORY}/issues/${pr}/comments"
+            method=POST
+          fi
+          respfile="${RUNNER_TEMP}/firerunner-comment-resp.json"
+          http=$(curl -sS -o "$respfile" -w "%{http_code}" -X "$method" \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            --data-binary @"$payload" \
+            "$url") || return 1
+          case "$http" in
+            200|201) return 0 ;;
+            *)
+              echo "::warning::sticky comment request returned ${http}: $(jq -r '.message // "comment request failed"' "$respfile")"
+              return 1
+              ;;
+          esac
+        }
+
+        run_diff() {
+          base_rev="$1"
+          head_rev="$2"
+          post="$3"
+          md="${RUNNER_TEMP}/firerunner-diff.md"
+          args=(diff --base "$base_rev" --head "$head_rev" --format markdown)
+          if [ "${{ inputs.fail-on-change }}" = "true" ]; then
+            args+=(--fail-on-change)
+          fi
+          if [ "${{ inputs.probes }}" = "true" ]; then
+            args+=(--probes)
+          fi
+          if [ -n "${{ inputs.junit }}" ] && [ "$command" != "test" ]; then
+            args+=(--junit "${{ inputs.junit }}")
+          fi
+          if [ -n "${{ inputs.sarif }}" ] && [ "$command" != "lint" ]; then
+            args+=(--sarif "${{ inputs.sarif }}")
+          fi
+          set +e
+          "$bin" "${args[@]}" $paths >"$md"
+          code=$?
+          set -e
+          if [ -s "$md" ]; then
+            if ! grep -q "firerunner-diff" "$md"; then
+              tmp="${md}.marked"
+              { printf '%s\n' '<!-- firerunner-diff -->'; cat "$md"; } > "$tmp"
+              mv "$tmp" "$md"
+            fi
+            size=$(wc -c < "$md" | tr -d ' ')
+            if [ "$size" -gt 60000 ]; then
+              tmp="${md}.trim"
+              head -c 60000 "$md" > "$tmp"
+              printf '\n\n_Diff truncated to 60000 bytes._\n' >> "$tmp"
+              mv "$tmp" "$md"
+            fi
+            cat "$md"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              cat "$md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [ "$post" = "true" ]; then
+              post_comment "$md" || echo "::warning::could not update the sticky comment; the step summary still has the diff"
+            fi
+          fi
+          return "$code"
+        }
+
+        diff_code=0
+        if [ "$command" = "diff" ] || { [ "$summary" = "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; }; then
+          base_rev="${{ inputs.base }}"
+          head_rev="${{ inputs.head }}"
+          post=false
+          if [ "$summary" = "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            if [ -z "$base_rev" ]; then
+              base_rev="${{ github.event.pull_request.base.sha }}"
+              if ! git cat-file -e "${base_rev}^{commit}" 2>/dev/null; then
+                git fetch --no-tags origin "$base_rev" || git fetch --no-tags origin "${{ github.base_ref }}" || true
+              fi
+              if ! git cat-file -e "${base_rev}^{commit}" 2>/dev/null; then
+                base_rev="origin/${{ github.base_ref }}"
+              fi
+            fi
+            if [ -z "$head_rev" ]; then
+              head_rev=HEAD
+            fi
+            head_repo="${{ github.event.pull_request.head.repo.full_name }}"
+            if [ -n "$head_repo" ] && [ "$head_repo" = "${{ github.repository }}" ]; then
+              post=true
+            else
+              echo "Fork pull request; the step summary will carry the diff and the sticky comment will be skipped."
+            fi
+          fi
+          if [ -z "$base_rev" ] || [ -z "$head_rev" ]; then
+            echo "firerunner action: diff needs base and head" >&2
+            exit 2
+          fi
+          set +e
+          run_diff "$base_rev" "$head_rev" "$post"
+          diff_code=$?
+          set -e
+          if [ "$diff_code" -ne 0 ] && [ "$diff_code" -ne 3 ]; then
+            exit "$diff_code"
+          fi
+        elif [ "$summary" = "true" ]; then
+          echo "pr-summary posts on pull_request events; this event is ${{ github.event_name }}."
+        fi
+
+        test_code=0
+        if [ "$command" = "test" ] || [ "$command" = "lint" ]; then
+          args=()
+          if [ "$command" = "test" ] && [ -n "${{ inputs.junit }}" ]; then
+            args+=(--junit "${{ inputs.junit }}")
+          fi
+          if [ "$command" = "lint" ] && [ -n "${{ inputs.sarif }}" ]; then
+            args+=(--sarif "${{ inputs.sarif }}")
+          fi
+          set +e
+          "$bin" "$command" "${args[@]}" $paths
+          test_code=$?
+          set -e
+        fi
+        if [ "$test_code" -ne 0 ]; then
+          exit "$test_code"
+        fi
+        exit "$diff_code"
     - name: Upload JUnit
-      if: ${{ inputs.command == 'test' && inputs.junit != '' }}
+      if: ${{ (inputs.command == 'test' || inputs.command == 'diff') && inputs.junit != '' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: firerunner-junit-${{ github.job }}
         path: ${{ inputs.junit }}
         if-no-files-found: error
     - name: Upload SARIF
-      if: ${{ inputs.command == 'lint' && inputs.sarif != '' }}
+      if: ${{ (inputs.command == 'lint' || inputs.command == 'diff') && inputs.sarif != '' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: firerunner-sarif-${{ github.job }}
