@@ -26,7 +26,8 @@ import (
 )
 
 // SchemaURL is the canonical id of the published JSON Schema.
-const SchemaURL = "https://github.com/douglops/firerunner/schema/firerunner-v1.schema.json"
+// It matches model.SchemaID, the document $id, so the compiler and the file agree.
+const SchemaURL = model.SchemaID
 
 // Result is the outcome of validating one or more paths.
 type Result struct {
@@ -97,6 +98,34 @@ func readPaths(paths []string, checkSuites bool) (Result, error) {
 	if checkSuites {
 		result.Diags = append(result.Diags, model.ValidateBundle(rulesets, suites)...)
 	}
+	return result, nil
+}
+
+// ValidateYAML checks documents in data the way ValidatePaths checks a file.
+// name is the path printed in diagnostics. Schema failures and semantic
+// errors are both diagnostics. The caller decides whether warnings fail.
+func ValidateYAML(name string, data []byte) (Result, error) {
+	if strings.TrimSpace(name) == "" {
+		name = "<input>"
+	}
+	docs, diags := parseDocuments(name, data)
+	var result Result
+	result.Files = 1
+	result.Diags = append(result.Diags, diags...)
+	var rulesets []*model.Ruleset
+	var suites []*model.TestSuite
+	for _, doc := range docs {
+		result.Documents++
+		switch body := doc.(type) {
+		case *model.Ruleset:
+			rulesets = append(rulesets, body)
+			result.Rulesets = append(result.Rulesets, body)
+		case *model.TestSuite:
+			suites = append(suites, body)
+			result.Suites = append(result.Suites, body)
+		}
+	}
+	result.Diags = append(result.Diags, model.ValidateBundle(rulesets, suites)...)
 	return result, nil
 }
 

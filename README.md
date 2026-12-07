@@ -11,6 +11,54 @@ Firerunner tells you what a stacked Cloudflare WAF configuration will do to a re
 
 Custom rules, rate limiting rules, managed rulesets and their overrides, and skip rules run in Cloudflare's phase order. Account entry points run before zone entry points. The default is offline: `validate`, `test` without `--live`, `import`, `lint`, `init`, and `diff` do not call the Cloudflare API, do not read a dotenv file, and do not take a token. `firerunner test --live` is opt-in and is described below.
 
+## Install
+
+Firerunner needs **Go 1.26.11 or newer**. That is the version in `go.mod`, and it is the version CI uses.
+
+### GitHub release
+
+[Release v0.2.1](https://github.com/douglops/firerunner/releases/tag/v0.2.1) publishes `checksums.txt` and archives for linux, darwin, and windows, on amd64 and arm64. Archive names look like `firerunner_0.2.1_linux_amd64.tar.gz`. Windows archives are `.zip`. Download the archive for your machine and check it against `checksums.txt` before you unpack it.
+
+```sh
+ver=0.2.1
+asset="firerunner_${ver}_linux_amd64.tar.gz"
+curl -fsSL -O "https://github.com/douglops/firerunner/releases/download/v${ver}/checksums.txt"
+curl -fsSL -O "https://github.com/douglops/firerunner/releases/download/v${ver}/${asset}"
+grep " ${asset}$" checksums.txt | sha256sum -c -
+tar -xzf "${asset}"
+./firerunner version
+```
+
+`sha256sum -c` reads the matching line from `checksums.txt`. The same file lists the other archives and the SBOM for each one. A checksum mismatch means the download is not the published archive.
+
+### Go install
+
+```sh
+go install github.com/douglops/firerunner/cmd/firerunner@latest
+```
+
+`@v0.2.1` installs that release instead of the latest tag. `go install` does not set the GoReleaser ldflag, so `firerunner version` prints the main module version from the build, for example `v0.2.1`, and the short VCS revision when the build recorded one. A binary from GoReleaser prints the version passed with `-X github.com/douglops/firerunner/internal/cli.Version`. When the build info has no module version, the command prints `dev`, plus that revision when one is present.
+
+### Docker
+
+```sh
+docker build -t firerunner .
+docker run --rm -v "$PWD:/work" -w /work firerunner test examples
+```
+
+The image is distroless and the entrypoint is `firerunner`. `--build-arg VERSION=0.2.1` sets the same version ldflag GoReleaser uses. Without that argument the binary prints `dev`.
+
+### GitHub Action
+
+```yaml
+- uses: douglops/firerunner@v0.2.1
+  with:
+    command: test
+    paths: examples
+```
+
+The Action builds Firerunner from the ref GitHub checks out. It has no live-mode input. The [CI](#ci) section shows JUnit, SARIF, and the pull-request diff comment.
+
 ## See it in action
 
 <p align="center"><img src="docs/demo/test.gif" alt="Terminal recording of firerunner test on the shop ruleset. The office health check passes because skip-healthz skips the later rules. A sqlmap request on /admin passes because block-scanners blocks it. A homepage that was expected to be blocked fails, and the trace shows the request was allowed." width="880"></p>
@@ -30,7 +78,7 @@ Lint, init, diff, a cf-terraforming import, and a live `--dry-run` are in [docs/
 | `firerunner init` | Writes a starter project, or drafts tests from a ruleset or Terraform export. `--free-plan` avoids features a Free plan refuses |
 | `firerunner diff` | Compares two rulesets and the same test traffic. Lists rule edits, new shadowed or dead rules, and cases whose action or deciding rule changed |
 
-Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, and a live divergence is not a success; `diff` exits 0 when no verdict changed), **1** a failed or inconclusive test, a live divergence, a live restore failure, a lint finding, or a schema or semantic error, **2** usage, a refused live-mode guardrail, or another configuration error, **3** `diff --fail-on-change` when a verdict changed.
+Exit codes: **0** success (warnings allowed; `inconclusive` is not a success, and a live divergence is not a success; `diff` exits 0 when no verdict changed), **1** a failed or inconclusive test, a live divergence, a live restore failure, a lint finding, a schema or semantic error, or `firerunner import` when the normalized YAML does not validate, **2** usage, a refused live-mode guardrail, or another configuration error, **3** `diff --fail-on-change` when a verdict changed.
 
 ## Quickstart
 
@@ -101,6 +149,8 @@ spec:
 
 `firerunner import` reads provider v4 blocks and v5 lists, plus legacy `cloudflare_filter` / `cloudflare_firewall_rule` and `cloudflare_rate_limit`. A value that cannot be reduced stays as written and is marked `unknown`. A multi-element `action_parameters` list warns, does not guess the parameters, and marks the rule `unknown`, so a test that evaluates it is inconclusive. HCL has a zone id, not a hostname, so pass `--zone` when you want `spec.zone.name` to be the hostname.
 
+The normalized YAML is validated before it is written. Validation errors are printed and the command exits **1** without writing the document. Warnings are printed and the document is still written. Exit **2** is usage, including a path with no ruleset.
+
 ```sh
 ./bin/firerunner import --zone shop.example.com testdata/terraform/shop.v5.tf
 ./bin/firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml
@@ -116,13 +166,13 @@ The v4 file, the v5 file, and the YAML example produce the same test results. `t
 PASS  healthcheck from the office range is skipped
   request  allow rule skip-healthz
   trace:
-    match skip-healthz shop.ruleset.yaml:18 skip
+    match skip-healthz shop.ruleset.yaml:19 skip
     skip skip-healthz ruleset current
     skip skip-healthz phase http_ratelimit
     skip skip-healthz phase http_request_firewall_managed
-    skipped log-admin-probes shop.ruleset.yaml:30 ruleset current
-    skipped block-scanners shop.ruleset.yaml:35 ruleset current
-    skipped challenge-login-bots shop.ruleset.yaml:40 ruleset current
+    skipped log-admin-probes shop.ruleset.yaml:31 ruleset current
+    skipped block-scanners shop.ruleset.yaml:36 ruleset current
+    skipped challenge-login-bots shop.ruleset.yaml:41 ruleset current
     skip http_ratelimit skipped
     skip http_request_firewall_managed skipped
     final allow by skip-healthz
@@ -133,18 +183,18 @@ The login sequence ends like this. The same warning is also printed on stderr.
 ```text
   step 6  managed_challenge rule login-rate-limit
   trace:
-    nomatch skip-healthz shop.ruleset.yaml:18
-    nomatch log-admin-probes shop.ruleset.yaml:30
-    nomatch block-scanners shop.ruleset.yaml:35
-    nomatch challenge-login-bots shop.ruleset.yaml:40
-    rate login-rate-limit shop.ruleset.yaml:52 managed_challenge count 6 > 5
+    nomatch skip-healthz shop.ruleset.yaml:19
+    nomatch log-admin-probes shop.ruleset.yaml:31
+    nomatch block-scanners shop.ruleset.yaml:36
+    nomatch challenge-login-bots shop.ruleset.yaml:41
+    rate login-rate-limit shop.ruleset.yaml:53 managed_challenge count 6 > 5
     stop login-rate-limit managed_challenge later phases do not run
     final managed_challenge by login-rate-limit
   warning: case "sixth login POST in a minute is rate limited" would differ if the threshold were count >= requests_per_period: step 5 allow vs managed_challenge
 7 passed, 0 failed, 0 inconclusive
 ```
 
-`PASS`, `FAIL`, `INCONCLUSIVE`, and `SKIP` are colored when stdout is a terminal. `NO_COLOR` or `--no-color` leaves the text plain. `firerunner version` prints the release version, or `dev` for a local build.
+`PASS`, `FAIL`, `INCONCLUSIVE`, and `SKIP` are colored when stdout is a terminal. `NO_COLOR` or `--no-color` leaves the text plain. `firerunner version` prints the linker version when GoReleaser set one. Otherwise it prints the main module version from the build, or `dev` when that version is missing. A recorded VCS revision is included.
 
 ## Init
 
@@ -238,7 +288,7 @@ steps:
 
 ## Limitations
 
-- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`. `in` requires a set `{...}`, a list `$name`, or a bare CIDR. `http.request.method in "GET"` is a validation error.
+- The Rules language subset is pure Go. Syntax outside that subset, and a request field the case did not set, evaluates as `unknown`. `unknown` does not match and does not prove a non-match. A test that depends on it is `inconclusive`. `in` requires a set `{...}`, a list `$name`, or a bare CIDR. `http.request.method in "GET"` is a validation error. `matches` uses Go's RE2 engine. `firerunner test` prints that once per run.
 - A managed ruleset with `complete: false` is `inconclusive` when the request still executes it. A partial catalog is not evidence that an unlisted rule missed.
 - Rate-limit windows default to a fixed window aligned to the Unix epoch. The runner warns when a sliding window or a `>=` comparison would change the result. Cloudflare does not document that alignment.
 - `requests_to_origin: true` still counts every request. The test model has no cache status.
@@ -250,18 +300,23 @@ steps:
 
 Live mode checks the offline verdict against a zone you already control. It is off unless you pass `--live`. You name the zone id and the hostname, both of which must be listed together in a scope file. `--confirm-live` is required before anything is sent. `--dry-run` prints the `PUT` bodies and the rewritten requests and does not read a token.
 
+`firerunner init` writes `scope.yaml` for the documentation zone id `0123456789abcdef0123456789abcdef` and the hostname `example.com`, which is the default `spec.zone.name`. `--dry-run` sends nothing.
+
 ```sh
-firerunner test examples --live --dry-run \
+firerunner init starter
+firerunner test starter --live --dry-run \
   --zone 0123456789abcdef0123456789abcdef \
-  --hostname waf-test.example.com \
-  --scope scope.yaml
+  --hostname example.com \
+  --scope starter/scope.yaml
 ```
+
+The scope file from that `init` looks like this:
 
 ```yaml
 zones:
   - id: "0123456789abcdef0123456789abcdef"
     hostnames:
-      - waf-test.example.com
+      - "example.com"
 ```
 
 A real run reads `CLOUDFLARE_API_TOKEN` from the environment. Do not pass the token as a flag. Scope it to the test zone with Zone > WAF: Edit and Zone > Analytics: Read. Do not grant Account > WAF: Edit, Account > Firewall Access Rules: Edit, or Account > Rulesets: Edit. The run snapshots the phases it will write, refuses one of those phases that already has rules unless you pass `--override-existing`, and treats a missing entry point (HTTP 404 or error code 10003) as empty. A phase the zone does not support is skipped. A refused update restores what was already written and prints Cloudflare's message. `--skip-unsupported` drops the refused rules and marks the cases they decided inconclusive. Requests go out at 1 request per second (`--rps`), capped at 40 requests by default (`--max-requests`, 100 max), and the snapshot is restored on success, failure, and interrupt.
@@ -270,10 +325,10 @@ The report has three columns: expected, offline, and live. `DIVERGENCE` means th
 
 ```sh
 export CLOUDFLARE_API_TOKEN=...   # not committed; .env is not read
-firerunner test examples --live --confirm-live \
+firerunner test starter --live --confirm-live \
   --zone 0123456789abcdef0123456789abcdef \
-  --hostname waf-test.example.com \
-  --scope scope.yaml \
+  --hostname example.com \
+  --scope starter/scope.yaml \
   --junit live-junit.xml
 ```
 

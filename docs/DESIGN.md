@@ -102,7 +102,7 @@ Custom rulesets (kind `custom`) are not entry points. They live in `spec.custom_
 
 Two documents, one or many files, YAML `---` separators allowed. `apiVersion` is `firerunner/v1`. `kind` is `Ruleset` or `TestSuite`.
 
-The JSON Schema is generated from `internal/model` (`make schema`) and published at `schema/firerunner-v1.schema.json`. The loader validates each document against `#/$defs/Ruleset` or `#/$defs/TestSuite`, then runs the cross-field checks. Schema failures name the file, line, column, and JSON pointer:
+The JSON Schema is generated from `internal/model` (`make schema`) and published at `schema/firerunner-v1.schema.json`. Its `$id` is `https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json`, which returns that file. The loader validates each document against `#/$defs/Ruleset` or `#/$defs/TestSuite`, then runs the cross-field checks. Schema failures name the file, line, column, and JSON pointer:
 
 ```text
 error: testdata/invalid/missing-action.yaml:15:15: /spec/phases/0/entrypoints/0/rules/0: missing property 'action'
@@ -257,6 +257,7 @@ A missing field that an expression reads evaluates as `unknown`, not as a defaul
 The managed ruleset runs only on WordPress paths. Homepage, `/admin`, `/login`, and `/healthz` therefore do not depend on the partial stub. A `true` execute expression would make those requests inconclusive until the catalog is complete.
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json
 # Stacked zone WAF for shop.example.com.
 # firerunner test evaluates these expressions offline.
 apiVersion: firerunner/v1
@@ -365,6 +366,7 @@ spec:
 ```
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json
 # Cases for examples/shop.ruleset.yaml.
 # Fixed window is the default. The action trips when the count exceeds
 # requests_per_period, so the 6th POST trips a threshold of 5.
@@ -525,6 +527,8 @@ Unresolvable `var`, `local`, module output, or data source: the expression text 
 
 A multi-element `action_parameters` list, and more than one `action_parameters` block, warn the same way a multi-element `ratelimit` list does. The elements are not merged and the parameters are not guessed. The rule is marked `unknown`, so a test that evaluates it is inconclusive.
 
+`firerunner import` validates the normalized YAML against the schema and the semantic rules before it writes. Validation errors are printed and the command exits 1 without writing the document. Warnings are printed and the document is still written. Exit 2 is usage.
+
 The v5 upgrade guide does not document `cloudflare_firewall_rule` or `cloudflare_rate_limit`. The importer treats them as v4 syntax when it sees them. M2 adds an optional `legacy` object if a raw field has nowhere to live; v1 does not have that object yet.
 
 ## Engine semantics
@@ -588,7 +592,7 @@ Fields the request model can supply, plus two derived ones: `http.request.method
 
 A request field the case did not set (`ip`, `country`, `asn`, `bot_score`, `colo`, `body`, or `response.code`) is `unknown`, not a default. An expression that contains an `unresolved` ref, and a rule the engine marks tainted because it carries unresolved entries, evaluates as `unknown`.
 
-Integer and IP ranges are inclusive on both ends. The inline-list docs do not say inclusive. When a value matches because it is an endpoint, `firerunner test` warns. `substring` indexes outside the string yield nil, not `""`, and the test warns. The function docs show negative indexes and do not say what an out-of-range index returns; nil keeps `substring(field, 100) eq ""` false. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. The operator page says case-insensitive and does not say ASCII. A pattern or value with a non-ASCII letter warns. `matches` uses Go's RE2 engine, not the Rust regex crate. Every evaluation warns that patterns which differ between those engines are not detected.
+Integer and IP ranges are inclusive on both ends. The inline-list docs do not say inclusive. When a value matches because it is an endpoint, `firerunner test` warns. `substring` indexes outside the string yield nil, not `""`, and the test warns. The function docs show negative indexes and do not say what an out-of-range index returns; nil keeps `substring(field, 100) eq ""` false. `lower` and `upper` convert ASCII letters only, as the function docs say. `wildcard` folds ASCII case only. The operator page says case-insensitive and does not say ASCII. A pattern or value with a non-ASCII letter warns. `matches` uses Go's RE2 engine, not the Rust regex crate. `firerunner test` warns once per run that patterns which differ between those engines are not detected.
 
 ### What the runner decides
 
@@ -684,18 +688,21 @@ A live deploy to a Cloudflare Free zone refused four things. Firerunner records 
 
 `firerunner test` stays offline unless `--live` is set. Live mode deploys the document's zone entry points to one zone, replays each test request at a hostname on that zone, and compares three actions: the case expectation, the offline verdict, and the outcome Cloudflare reported. The point is to show where the offline engine diverges, including managed rulesets (stubs offline) and Rules-language fields the evaluator marks `unknown`.
 
+`firerunner init starter` writes `scope.yaml` with zone id `0123456789abcdef0123456789abcdef` and hostname `example.com`.
+
 ```sh
-firerunner test ruleset.yaml tests.yaml \
+firerunner init starter
+firerunner test starter \
   --live --dry-run \
   --zone 0123456789abcdef0123456789abcdef \
-  --hostname waf-test.example.com \
-  --scope scope.yaml
+  --hostname example.com \
+  --scope starter/scope.yaml
 
-CLOUDFLARE_API_TOKEN=... firerunner test ruleset.yaml tests.yaml \
+CLOUDFLARE_API_TOKEN=... firerunner test starter \
   --live --confirm-live \
   --zone 0123456789abcdef0123456789abcdef \
-  --hostname waf-test.example.com \
-  --scope scope.yaml
+  --hostname example.com \
+  --scope starter/scope.yaml
 ```
 
 The scope file is not a `firerunner/v1` document. Hostnames are explicit. A wildcard, a port, or a hostname listed only on a different zone is refused.
@@ -704,7 +711,7 @@ The scope file is not a `firerunner/v1` document. Hostnames are explicit. A wild
 zones:
   - id: "0123456789abcdef0123456789abcdef"
     hostnames:
-      - waf-test.example.com
+      - "example.com"
 ```
 
 Zone entry points are written with `PUT /zones/{zone_id}/rulesets/phases/{phase}/entrypoint`, which creates the entry point when it is missing ([Update a zone entry point ruleset](https://developers.cloudflare.com/ruleset-engine/rulesets-api/update/)). That call replaces every rule in the phase, so the body is the document's zone rules for that phase and nothing else. A custom ruleset that has no Cloudflare id is created with `POST /zones/{zone_id}/rulesets` and deleted on restore. `ruleset_ref` is Firerunner-only and is not sent. An `execute` rule that already has a Cloudflare ruleset id is deployed as that execute rule, so the zone runs Cloudflare's managed ruleset. The stub catalog stays local.

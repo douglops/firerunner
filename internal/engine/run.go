@@ -53,6 +53,7 @@ func Run(rulesets []*model.Ruleset, suites []*model.TestSuite) Report {
 		}
 	}
 	var rep Report
+	var sawRE2 bool
 	for _, suite := range suites {
 		if suite == nil {
 			continue
@@ -76,7 +77,11 @@ func Run(rulesets []*model.Ruleset, suites []*model.TestSuite) Report {
 					Failures: []string{fmt.Sprintf("ruleset %q was not loaded", suite.Spec.Ruleset)},
 				}
 			} else {
-				got = runCase(compile(rs), suite, *cs)
+				var usedRE2 bool
+				got, usedRE2 = runCase(compile(rs), suite, *cs)
+				if usedRE2 {
+					sawRE2 = true
+				}
 			}
 			switch got.Status {
 			case StatusPass:
@@ -91,6 +96,9 @@ func Run(rulesets []*model.Ruleset, suites []*model.TestSuite) Report {
 			}
 			rep.Cases = append(rep.Cases, got)
 		}
+	}
+	if sawRE2 {
+		rep.Warnings = append(rep.Warnings, rules.RE2Note)
 	}
 	return rep
 }
@@ -173,7 +181,7 @@ type stepIn struct {
 	exp  model.Expectation
 }
 
-func runCase(im *image, suite *model.TestSuite, cs model.Case) CaseResult {
+func runCase(im *image, suite *model.TestSuite, cs model.Case) (CaseResult, bool) {
 	window := windowOf(suite, cs)
 	steps := caseSteps(cs)
 	primary := im.play(steps, window, true)
@@ -185,6 +193,7 @@ func runCase(im *image, suite *model.TestSuite, cs model.Case) CaseResult {
 	altCount := im.play(steps, window, false)
 
 	got := CaseResult{Name: cs.Name, Suite: suite.Metadata.Name, Steps: primary.steps}
+	var sawRE2 bool
 	if diff := diffActions(primary.steps, altWindow.steps); diff != "" {
 		got.Warnings = append(got.Warnings, fmt.Sprintf("case %q would differ under a %s window: %s", cs.Name, other, diff))
 	}
@@ -197,7 +206,9 @@ func runCase(im *image, suite *model.TestSuite, cs model.Case) CaseResult {
 	if primary.warnOrigin {
 		got.Warnings = append(got.Warnings, fmt.Sprintf("case %q counts a requests_to_origin rule; every M1 request is treated as reaching the origin", cs.Name))
 	}
-	got.Warnings = append(got.Warnings, primary.notes...)
+	got.Warnings = append(got.Warnings, dropRunNotes(primary.notes, &sawRE2)...)
+	dropRunNotes(altWindow.notes, &sawRE2)
+	dropRunNotes(altCount.notes, &sawRE2)
 
 	inconclusive := false
 	for i, st := range primary.steps {
@@ -216,7 +227,23 @@ func runCase(im *image, suite *model.TestSuite, cs model.Case) CaseResult {
 	default:
 		got.Status = StatusPass
 	}
-	return got
+	return got, sawRE2
+}
+
+// dropRunNotes removes the RE2 note from a case. The run prints it once.
+func dropRunNotes(notes []string, sawRE2 *bool) []string {
+	if len(notes) == 0 {
+		return notes
+	}
+	out := make([]string, 0, len(notes))
+	for _, note := range notes {
+		if note == rules.RE2Note {
+			*sawRE2 = true
+			continue
+		}
+		out = append(out, note)
+	}
+	return out
 }
 
 func windowOf(suite *model.TestSuite, cs model.Case) string {

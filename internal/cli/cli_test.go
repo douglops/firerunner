@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/douglops/firerunner/internal/model"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -172,7 +173,7 @@ spec:
 
 func TestVersionInitAndColor(t *testing.T) {
 	code, stdout, stderr := exec(t, "version")
-	if code != 0 || stdout != "firerunner dev\n" {
+	if code != 0 || stdout != "firerunner "+DisplayVersion()+"\n" {
 		t.Fatalf("version %d %q %s", code, stdout, stderr)
 	}
 	dir := t.TempDir()
@@ -285,6 +286,38 @@ func TestImportCommand(t *testing.T) {
 	if code != 2 || !strings.Contains(stderr, "firerunner import:") {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
+	badDir := t.TempDir()
+	badPath := filepath.Join(badDir, "bad.tf")
+	badHCL := `
+resource "cloudflare_ruleset" "bad" {
+  zone_id = "0123456789abcdef0123456789abcdef"
+  name    = "bad"
+  kind    = "zone"
+  phase   = "http_request_firewall_custom"
+  rules = [{
+    ref        = "nope"
+    expression = "true"
+    action     = "drop"
+  }]
+}
+`
+	if err := os.WriteFile(badPath, []byte(badHCL), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = exec(t, "import", "--zone", "shop.example.com", badPath)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "normalized YAML failed validation") || !strings.Contains(stderr, "drop") {
+		t.Fatalf("invalid import %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	exposed := filepath.Join(root(t), "testdata", "terraform", "cf-terraforming", "exposed.v5.tf")
+	code, stdout, stderr = exec(t, "import", "--zone", "shop.example.com", exposed)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "/spec/phases") || !strings.Contains(stderr, "normalized YAML failed validation") {
+		t.Fatalf("custom ruleset without phases %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	legacy := filepath.Join(root(t), "testdata", "terraform", "legacy.tf")
+	code, stdout, stderr = exec(t, "import", "--zone", "shop.example.com", legacy)
+	if code != 0 || !strings.Contains(stdout, "apiVersion: firerunner/v1") || !strings.Contains(stderr, "warning:") {
+		t.Fatalf("legacy import %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
 	code, stdout, stderr = exec(t, "--help")
 	if code != 0 || !strings.Contains(stdout, "firerunner init") || !strings.Contains(stdout, "does not call the Cloudflare API") {
 		t.Fatalf("help %d\n%s\n%s", code, stdout, stderr)
@@ -332,6 +365,54 @@ func TestLiveGuardrails(t *testing.T) {
 		"--scope", scope)
 	if code != 2 || !strings.Contains(stderr, "confirm-live") {
 		t.Fatalf("missing confirm %d\n%s", code, stderr)
+	}
+}
+
+func TestLiveDryRunUsesInitScope(t *testing.T) {
+	dir := t.TempDir()
+	project := filepath.Join(dir, "starter")
+	code, stdout, stderr := exec(t, "init", project)
+	if code != 0 {
+		t.Fatalf("init %d\n%s\n%s", code, stdout, stderr)
+	}
+	ruleset, err := os.ReadFile(filepath.Join(project, "ruleset.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests, err := os.ReadFile(filepath.Join(project, "tests.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	modeline := model.SchemaModeline() + "\n"
+	if !strings.HasPrefix(string(ruleset), modeline) || !strings.HasPrefix(string(tests), modeline) {
+		t.Fatal("init did not write the schema modeline on the firerunner documents")
+	}
+	scopeRaw, err := os.ReadFile(filepath.Join(project, "scope.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := string(scopeRaw)
+	if !strings.Contains(scope, "0123456789abcdef0123456789abcdef") || !strings.Contains(scope, "example.com") {
+		t.Fatalf("scope:\n%s", scope)
+	}
+	if strings.Contains(scope, "yaml-language-server") {
+		t.Fatal("scope.yaml is not a firerunner document")
+	}
+	t.Setenv("CLOUDFLARE_API_TOKEN", "super-secret-token-value")
+	code, stdout, stderr = exec(t, "test", project, "--live", "--dry-run",
+		"--zone", "0123456789abcdef0123456789abcdef",
+		"--hostname", "example.com",
+		"--scope", filepath.Join(project, "scope.yaml"))
+	if code != 0 {
+		t.Fatalf("dry-run %d\n%s\n%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"dry-run: no request will be sent", "token: not read", "hostname: example.com"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("missing %q\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "super-secret-token-value") || strings.Contains(stderr, "super-secret-token-value") {
+		t.Fatal("token appeared in dry-run output")
 	}
 }
 

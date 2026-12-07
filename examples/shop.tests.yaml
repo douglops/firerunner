@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json
 # Cases for examples/shop.ruleset.yaml.
 # Fixed window is the default. The action trips when the count exceeds
 # requests_per_period, so the 6th POST trips a threshold of 5.

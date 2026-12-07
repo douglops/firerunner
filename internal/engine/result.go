@@ -15,12 +15,14 @@ const (
 )
 
 // Report is the result of one test run.
+// Warnings are run-level notes, printed once. Case warnings stay on CaseResult.
 type Report struct {
 	Cases        []CaseResult
 	Passed       int
 	Failed       int
 	Inconclusive int
 	Skipped      int
+	Warnings     []string
 }
 
 // CaseResult is one test case. Failures and Warnings are display strings.

@@ -67,7 +67,7 @@ func WriteJUnit(w io.Writer, rep Report) error {
 				if len(cs.Failures) > 0 {
 					msg = strings.Join(cs.Failures, "; ")
 				}
-				tc.Failure = &junitFailure{Message: msg, Body: Format(Report{Cases: []CaseResult{cs}})}
+				tc.Failure = &junitFailure{Message: msg, Body: Format(caseReport(cs))}
 			}
 			suite.Cases = append(suite.Cases, tc)
 		}
@@ -82,6 +82,24 @@ func WriteJUnit(w io.Writer, rep Report) error {
 		return err
 	}
 	return enc.Flush()
+}
+
+// caseReport is the one-case report stored in a failure body.
+// The summary line counts that case, so a failure does not read as
+// "0 passed, 0 failed".
+func caseReport(cs CaseResult) Report {
+	rep := Report{Cases: []CaseResult{cs}}
+	switch cs.Status {
+	case StatusPass:
+		rep.Passed = 1
+	case StatusInconclusive:
+		rep.Inconclusive = 1
+	case StatusSkip:
+		rep.Skipped = 1
+	default:
+		rep.Failed = 1
+	}
+	return rep
 }
 
 // WriteJUnitFile writes JUnit XML to path.

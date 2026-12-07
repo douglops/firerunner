@@ -523,7 +523,7 @@ func isEmptyRules(body []byte) bool {
 
 func (r *runner) replay(ctx context.Context) (Report, error) {
 	offline := engine.Run([]*model.Ruleset{r.opts.Ruleset}, r.opts.Suites)
-	var rep Report
+	rep := Report{Warnings: append([]string{}, offline.Warnings...)}
 	pacer := pace{every: time.Second / time.Duration(r.opts.RPS), now: r.now, sleep: r.sleep}
 	caseIndex := 0
 	for _, suite := range r.opts.Suites {

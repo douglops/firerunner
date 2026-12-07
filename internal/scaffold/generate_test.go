@@ -43,6 +43,16 @@ func TestBlankStarterPasses(t *testing.T) {
 		if rep.Failed != 0 || rep.Inconclusive != 0 || rep.Passed != 5 {
 			t.Fatalf("free=%v\n%s", free, engine.Format(rep))
 		}
+		for _, name := range []string{"ruleset.yaml", "tests.yaml"} {
+			got := string(mustRead(t, filepath.Join(dir, name)))
+			if !strings.HasPrefix(got, model.SchemaModeline()+"\n") {
+				t.Fatalf("free=%v %s missing schema modeline:\n%s", free, name, got)
+			}
+		}
+		scope := string(mustRead(t, filepath.Join(dir, "scope.yaml")))
+		if strings.Contains(scope, "yaml-language-server") {
+			t.Fatal("scope.yaml is a live allowlist, not a firerunner document")
+		}
 		body := string(mustRead(t, filepath.Join(dir, "ruleset.yaml")))
 		if free && strings.Contains(body, "period: 60") {
 			t.Fatal("free plan kept period 60")
@@ -77,6 +87,9 @@ func TestTestsForShop(t *testing.T) {
 	yaml, stats, err := TestsFor(result.Rulesets, "shop.ruleset.yaml")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(yaml, model.SchemaModeline()+"\n") {
+		t.Fatal("generated tests missing schema modeline")
 	}
 	if stats.Cases == 0 || stats.Skipped == 0 {
 		t.Fatalf("stats %+v\n%s", stats, yaml)

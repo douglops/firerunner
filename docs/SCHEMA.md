@@ -1,6 +1,6 @@
 # Schema reference
 
-`firerunner/v1` documents are YAML. `apiVersion` is `firerunner/v1`. `kind` is `Ruleset` or `TestSuite`. Unknown fields fail validation. The machine-readable schema is [schema/firerunner-v1.schema.json](../schema/firerunner-v1.schema.json), generated from `internal/model` by `make schema`.
+`firerunner/v1` documents are YAML. `apiVersion` is `firerunner/v1`. `kind` is `Ruleset` or `TestSuite`. Unknown fields fail validation. The machine-readable schema is [schema/firerunner-v1.schema.json](../schema/firerunner-v1.schema.json), generated from `internal/model` by `make schema`. Its `$id` is `https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json`. A document can point an editor at that URL with `# yaml-language-server: $schema=https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json` on the first line. `firerunner init` writes that line on `ruleset.yaml` and `tests.yaml`.
 
 The normative example is [examples/shop.ruleset.yaml](../examples/shop.ruleset.yaml) and [examples/shop.tests.yaml](../examples/shop.tests.yaml). Behavior is [DESIGN.md](DESIGN.md).
 

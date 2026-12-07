@@ -40,4 +40,4 @@ Fields are resolved in `field()` in `internal/rules/fields.go`. A path with no c
 
 - Do not treat unknown as a failed match inside the lint solver. [docs/DESIGN.md](../../../docs/DESIGN.md) says unknown blocks a proven shadow or unreachable claim.
 - Do not translate an unsupported call into a boolean false so a test can pass.
-- Do not add cgo to match the Rust regex crate. `matches` uses Go RE2, and every evaluation warns that differences are not detected.
+- Do not add cgo to match the Rust regex crate. `matches` uses Go RE2. The evaluator records that note when the operator runs, and `firerunner test` prints it once per run.

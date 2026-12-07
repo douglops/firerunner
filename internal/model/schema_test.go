@@ -7,6 +7,23 @@ import (
 	"testing"
 )
 
+func TestExampleModelines(t *testing.T) {
+	root := repoRoot(t)
+	want := []byte(SchemaModeline() + "\n")
+	for _, rel := range []string{
+		"examples/shop.ruleset.yaml",
+		"examples/shop.tests.yaml",
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(raw, want) {
+			t.Fatalf("%s does not start with the schema modeline", rel)
+		}
+	}
+}
+
 func TestSchemaIsStable(t *testing.T) {
 	first, err := SchemaJSON()
 	if err != nil {
