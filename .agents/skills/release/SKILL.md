@@ -15,7 +15,7 @@ The release is Apache-2.0, copyright 2024-2026 Doug Oliveira (douglops). `LICENS
 
 `.github/workflows/release.yml` runs on a push of a `v*` tag. Its only permission is `contents: write`. Actions are pinned by commit SHA. The workflow installs Syft v1.57.2 and runs GoReleaser v2.20.5 (`goreleaser release --clean`) with `GITHUB_TOKEN`.
 
-The README usage example for the composite Action is `douglops/firerunner@v0.2.1`. The Action builds from that tag. It does not download the GoReleaser archive. This workflow does not move a floating `@v0` tag. Do not document `@v0` until that tag exists.
+The README usage example for the composite Action is `douglops/firerunner@v0.2.2`. The Action builds from that tag. It does not download the GoReleaser archive. This workflow does not move a floating `@v0` tag. Do not document `@v0` until that tag exists.
 
 ## Before the tag
 

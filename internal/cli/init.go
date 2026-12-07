@@ -26,7 +26,7 @@ With no --from, the ruleset blocks a scanner user agent, skips office health che
 
 --from reads a firerunner/v1 ruleset, a Terraform file or directory, or a cf-terraforming export through the existing loaders. For each rule it writes a request that should match and, when it can, a near miss. A request it cannot synthesize is a skipped case with a TODO, not a guess. Skipped cases do not fail firerunner test.
 
-Existing files are left in place unless --force is set. The workflow pins douglops/firerunner@v0.2.1, does not run live mode, and does not contain a token. scope.yaml is not a ruleset; validate and test skip that filename.`,
+Existing files are left in place unless --force is set. The workflow pins douglops/firerunner@v0.2.2, does not run live mode, and does not contain a token. scope.yaml is not a ruleset; validate and test skip that filename.`,
 		Example: `  firerunner init .
   firerunner init waf --free-plan
   firerunner init --from ruleset.yaml .

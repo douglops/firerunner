@@ -17,10 +17,10 @@ Firerunner needs **Go 1.26.11 or newer**. That is the version in `go.mod`, and i
 
 ### GitHub release
 
-[Release v0.2.1](https://github.com/douglops/firerunner/releases/tag/v0.2.1) publishes `checksums.txt` and archives for linux, darwin, and windows, on amd64 and arm64. Archive names look like `firerunner_0.2.1_linux_amd64.tar.gz`. Windows archives are `.zip`. Download the archive for your machine and check it against `checksums.txt` before you unpack it.
+[Release v0.2.2](https://github.com/douglops/firerunner/releases/tag/v0.2.2) publishes `checksums.txt` and archives for linux, darwin, and windows, on amd64 and arm64. Archive names look like `firerunner_0.2.2_linux_amd64.tar.gz`. Windows archives are `.zip`. Download the archive for your machine and check it against `checksums.txt` before you unpack it.
 
 ```sh
-ver=0.2.1
+ver=0.2.2
 asset="firerunner_${ver}_linux_amd64.tar.gz"
 curl -fsSL -O "https://github.com/douglops/firerunner/releases/download/v${ver}/checksums.txt"
 curl -fsSL -O "https://github.com/douglops/firerunner/releases/download/v${ver}/${asset}"
@@ -37,7 +37,7 @@ tar -xzf "${asset}"
 go install github.com/douglops/firerunner/cmd/firerunner@latest
 ```
 
-`@v0.2.1` installs that release instead of the latest tag. `go install` does not set the GoReleaser ldflag, so `firerunner version` prints the main module version from the build, for example `v0.2.1`, and the short VCS revision when the build recorded one. A binary from GoReleaser prints the version passed with `-X github.com/douglops/firerunner/internal/cli.Version`. When the build info has no module version, the command prints `dev`, plus that revision when one is present.
+`@v0.2.2` installs that release instead of the latest tag. `go install` does not set the GoReleaser ldflag, so `firerunner version` prints the main module version from the build, for example `v0.2.2`, and the short VCS revision when the build recorded one. A binary from GoReleaser prints the version passed with `-X github.com/douglops/firerunner/internal/cli.Version`. When the build info has no module version, the command prints `dev`, plus that revision when one is present.
 
 ### Docker
 
@@ -46,12 +46,12 @@ docker build -t firerunner .
 docker run --rm -v "$PWD:/work" -w /work firerunner test examples
 ```
 
-The image is distroless and the entrypoint is `firerunner`. `--build-arg VERSION=0.2.1` sets the same version ldflag GoReleaser uses. Without that argument the binary prints `dev`.
+The image is distroless and the entrypoint is `firerunner`. `--build-arg VERSION=0.2.2` sets the same version ldflag GoReleaser uses. Without that argument the binary prints `dev`.
 
 ### GitHub Action
 
 ```yaml
-- uses: douglops/firerunner@v0.2.1
+- uses: douglops/firerunner@v0.2.2
   with:
     command: test
     paths: examples
@@ -205,7 +205,7 @@ The login sequence ends like this. The same warning is also printed on stderr.
 | `ruleset.yaml` | A commented custom rule, a skip, and a login rate limit. `firerunner test` on the directory passes |
 | `tests.yaml` | The cases for that ruleset |
 | `scope.yaml` | A live-mode allowlist template. `validate`, `test`, `lint`, and `diff` do not load this filename |
-| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.2.1`. Live mode stays off. A token is not stored in the file |
+| `.github/workflows/firerunner.yml` | The composite Action pinned at `douglops/firerunner@v0.2.2`. Live mode stays off. A token is not stored in the file |
 
 `--free-plan` is the same project with rate-limit `period: 10`. A Cloudflare Free zone refused the `log` action, the field `cf.bot_management.score`, any rate-limit period other than 10, and executing or skipping managed ruleset `efb7b8c949ac4650a09736fc376e9aee`. `firerunner lint --plan free` reports those as heuristic findings. `firerunner validate --plan free` prints the same checks as warnings and still exits 0. The list is not a complete plan matrix.
 
@@ -263,7 +263,7 @@ The composite action in `action.yml` has no live-mode input. It builds the binar
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: douglops/firerunner@v0.2.1
+- uses: douglops/firerunner@v0.2.2
   with:
     command: test
     paths: examples
@@ -278,7 +278,7 @@ steps:
   - uses: actions/checkout@v4
     with:
       fetch-depth: 0
-  - uses: douglops/firerunner@v0.2.1
+  - uses: douglops/firerunner@v0.2.2
     with:
       pr-summary: true
       paths: examples
