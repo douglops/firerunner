@@ -52,9 +52,6 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("exit %d", e.Code)
 }
 
-// Version is the release version. GoReleaser overrides it; local builds stay "dev".
-var Version = "dev"
-
 // NewRoot builds the cobra command tree.
 func NewRoot() *cobra.Command {
 	root := &cobra.Command{
@@ -75,7 +72,7 @@ It reads firerunner/v1 YAML and Terraform HCL, walks Cloudflare's phase order, a
 Exit codes: 0 success, 1 a failed or inconclusive test, a lint finding, or a schema error, 2 usage. firerunner diff exits 3 when a verdict changed and --fail-on-change is set.`,
 		SilenceUsage:      true,
 		SilenceErrors:     true,
-		Version:           Version,
+		Version:           DisplayVersion(),
 		DisableAutoGenTag: true,
 	}
 	root.SetVersionTemplate("firerunner {{.Version}}\n")
@@ -90,7 +87,7 @@ func newVersionCmd() *cobra.Command {
 		Short: "Print the firerunner version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "firerunner %s\n", Version)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "firerunner %s\n", DisplayVersion())
 			return nil
 		},
 	}

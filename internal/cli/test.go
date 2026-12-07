@@ -34,7 +34,8 @@ YAML and Terraform are loaded before a suite is checked. When spec.ruleset match
 --live is off unless you pass it. It also requires --zone, --hostname, --scope, and --confirm-live. The API token is read from CLOUDFLARE_API_TOKEN and is not a flag. --dry-run prints the plan and sends nothing. Exit 2 when a guardrail refuses the run. Exit 1 when a live case fails its expectation, diverges from the offline verdict, is inconclusive, or the zone cannot be restored.`,
 		Example: `  firerunner test examples
   firerunner test examples --junit junit.xml
-  firerunner test examples --live --dry-run --zone 0123456789abcdef0123456789abcdef --hostname waf-test.example.com --scope scope.yaml`,
+  firerunner init starter
+  firerunner test starter --live --dry-run --zone 0123456789abcdef0123456789abcdef --hostname example.com --scope starter/scope.yaml`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if flags.live {
@@ -140,7 +141,7 @@ func runLive(cmd *cobra.Command, paths []string, flags testFlags) error {
 		RPS:              flags.rps,
 		MaxRequests:      flags.maxRequests,
 		EventWait:        flags.eventWait,
-		Version:          Version,
+		Version:          DisplayVersion(),
 		Stdout:           stdout,
 		Stderr:           stderr,
 	})

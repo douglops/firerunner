@@ -13,6 +13,15 @@ type schemaCatalog struct {
 	TestSuite TestSuite `json:"TestSuite"`
 }
 
+// SchemaID is the JSON Schema $id. It is a URL that returns the schema
+// document. Editors and the loader use the same value.
+const SchemaID = "https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json"
+
+// SchemaModeline is the yaml-language-server directive for a firerunner/v1 document.
+func SchemaModeline() string {
+	return "# yaml-language-server: $schema=" + SchemaID
+}
+
 // Schema builds the firerunner/v1 JSON Schema from the Go types.
 func Schema() *jsonschema.Schema {
 	r := &jsonschema.Reflector{
@@ -26,7 +35,7 @@ func Schema() *jsonschema.Schema {
 	delete(defs, "schemaCatalog")
 	return &jsonschema.Schema{
 		Version: jsonschema.Version,
-		ID:      "https://github.com/douglops/firerunner/schema/firerunner-v1.schema.json",
+		ID:      SchemaID,
 		Title:   "Firerunner document",
 		Description: "Firerunner v1 configuration. Generated from internal/model. " +
 			"Do not edit schema/firerunner-v1.schema.json by hand; run make schema.",

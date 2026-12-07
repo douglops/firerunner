@@ -7,6 +7,12 @@ import (
 	"unicode"
 )
 
+// RE2Note is recorded when the matches operator runs.
+// Go's regexp package is RE2. Cloudflare's matches operator uses the Rust
+// regex crate, and some patterns differ. firerunner test prints this once
+// per run rather than on every evaluation.
+const RE2Note = "matches uses Go RE2, not the Rust regex engine; patterns that differ between those engines are not detected"
+
 // Eval evaluates a parsed expression. It does not panic on a well-formed tree.
 func (p *Program) Eval(env Env) Value {
 	if p == nil || p.Root == nil {
@@ -304,8 +310,9 @@ func (e *ev) matches(hay, pattern Value) Value {
 	}
 	// Go's regexp is RE2. Cloudflare documents matches as a regular expression
 	// and the implementation is the Rust regex crate. The two differ on some
-	// patterns; this note says so whenever the operator actually runs.
-	e.addNote("matches uses Go RE2, not the Rust regex engine; patterns that differ between those engines are not detected")
+	// patterns. The evaluator records RE2Note when the operator runs.
+	// firerunner test prints that note once per run.
+	e.addNote(RE2Note)
 	re, err := regexp.Compile(pattern.Str)
 	if err != nil {
 		return unknownVal()

@@ -65,7 +65,7 @@ go test ./internal/tfimport -fuzz=FuzzImportHCL -fuzztime=10s
 
 ## Schema versioning
 
-The only document version is `firerunner/v1` (`internal/model.APIVersion`). The schema id is `https://github.com/douglops/firerunner/schema/firerunner-v1.schema.json`. Unknown fields fail validation.
+The only document version is `firerunner/v1` (`internal/model.APIVersion`). The schema id is `https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json`. Unknown fields fail validation.
 
 - Do not edit `schema/firerunner-v1.schema.json` by hand. Change the Go types and run `make schema`.
 - A new optional field that does not change the meaning of existing documents stays on v1. Regenerate the schema and update [docs/SCHEMA.md](docs/SCHEMA.md). If the behavior is new, update [docs/DESIGN.md](docs/DESIGN.md) in the same change.

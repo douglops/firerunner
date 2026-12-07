@@ -32,6 +32,9 @@ func Format(rep Report) string {
 			fmt.Fprintf(&b, "  warning: %s\n", warning)
 		}
 	}
+	for _, warning := range rep.Warnings {
+		fmt.Fprintf(&b, "warning: %s\n", warning)
+	}
 	if rep.Skipped > 0 {
 		fmt.Fprintf(&b, "%d passed, %d failed, %d inconclusive, %d skipped\n", rep.Passed, rep.Failed, rep.Inconclusive, rep.Skipped)
 	} else {
@@ -43,6 +46,7 @@ func Format(rep Report) string {
 // Warnings returns the warning lines, without the "warning:" prefix.
 func Warnings(rep Report) []string {
 	var out []string
+	out = append(out, rep.Warnings...)
 	for _, cs := range rep.Cases {
 		out = append(out, cs.Warnings...)
 	}

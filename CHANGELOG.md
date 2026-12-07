@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `firerunner version` uses `runtime/debug.ReadBuildInfo` when the linker did not set a version. `go install github.com/douglops/firerunner/cmd/firerunner@v0.2.1` prints the module version, and the short VCS revision when the build recorded one. GoReleaser still sets `-X github.com/douglops/firerunner/internal/cli.Version`. The Dockerfile build takes the same ldflag through `VERSION` (default `dev`).
+- The README has an Install section: Go 1.26.11, release archives with `checksums.txt`, `go install`, Docker, and the composite Action.
+- Examples and the `ruleset.yaml` and `tests.yaml` files from `firerunner init` start with a `yaml-language-server` modeline. The schema `$id` is `https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json`.
+
+### Changed
+
+- `matches` still records that Go RE2 and the Rust regex crate can disagree. `firerunner test` prints that note once per run.
+- `firerunner import` validates the normalized YAML before writing it. Validation errors are printed and the command exits 1 without writing the document. A custom ruleset with no phase entry point fails that check (`/spec/phases`). Warnings are still written. Exit 2 remains usage.
+
+### Fixed
+
+- JUnit failure bodies count the failed or inconclusive case. A failed case no longer ends with `0 passed, 0 failed, 0 inconclusive`.
+- The live `--dry-run` example uses the zone id and hostname `firerunner init` writes (`0123456789abcdef0123456789abcdef` and `example.com`) and that project's `scope.yaml`.
+
 ## [0.2.1] - 2026-12-07
 
 ### Fixed

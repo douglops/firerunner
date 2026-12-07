@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/douglops/firerunner/main/schema/firerunner-v1.schema.json
 # Stacked zone WAF for shop.example.com.
 # firerunner test evaluates these expressions offline.
 apiVersion: firerunner/v1

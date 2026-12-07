@@ -114,7 +114,7 @@ func writeFrom(stdout, stderr io.Writer, dir string, opt initOpts) error {
 		if err != nil {
 			return &ExitError{Code: 1, Message: "firerunner init: " + err.Error()}
 		}
-		header := "# Normalized by firerunner init --from " + oneLine(opt.from) + ".\n# Edit the zone if it is still a zone id, then run firerunner test .\n"
+		header := model.SchemaModeline() + "\n# Normalized by firerunner init --from " + oneLine(opt.from) + ".\n# Edit the zone if it is still a zone id, then run firerunner test .\n"
 		files = append(files, scaffold.File{RelPath: "ruleset.yaml", Body: append([]byte(header), raw...)})
 	}
 	tests, stats, err := scaffold.TestsFor(rulesets, opt.from)

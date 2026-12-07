@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+
+	"github.com/douglops/firerunner/internal/model"
 )
 
 // File is one path init writes, relative to the project directory.
@@ -62,9 +64,10 @@ func Blank(name, zone string, free bool) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
+	line := []byte(model.SchemaModeline() + "\n")
 	return []File{
-		{RelPath: "ruleset.yaml", Body: ruleset},
-		{RelPath: "tests.yaml", Body: tests},
+		{RelPath: "ruleset.yaml", Body: append(append([]byte{}, line...), ruleset...)},
+		{RelPath: "tests.yaml", Body: append(append([]byte{}, line...), tests...)},
 		{RelPath: "scope.yaml", Body: scope},
 		{RelPath: ".github/workflows/firerunner.yml", Body: workflow},
 	}, nil
