@@ -49,7 +49,7 @@ Skip needs at least one of `ruleset` (`current`), `phase` (`current`), `phases`,
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run |
+| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run, after YAML and Terraform are both loaded. If the name matches none and exactly one ruleset was loaded, the suite is bound to it and the command warns. `firerunner test --ruleset NAME` binds every suite to that name |
 | `spec.cases[].name` | yes | Unique in the suite |
 | `spec.cases[].skip` | no | When true, `firerunner test` records the case and does not evaluate it. Live mode does not send it. `init` sets this, with `skip_reason` starting `TODO`, when it cannot synthesize a request |
 | `request` or `sequence` | exactly one | A single request, or timestamped steps |

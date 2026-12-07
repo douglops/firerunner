@@ -220,7 +220,7 @@ managed_rulesets:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same `validate` run |
+| `spec.ruleset` | yes | `metadata.name` of a Ruleset loaded in the same run. YAML and Terraform are both loaded before this check. When the name matches none and exactly one ruleset was loaded, the suite is bound to that ruleset and the command warns. `firerunner test --ruleset NAME` binds every suite to NAME |
 | `spec.cases[].name` | yes | Unique in the suite |
 | `spec.cases[].skip` | no | When true, the runner records the case and does not evaluate it. `skip_reason` is the note `init` fills with a TODO |
 | `request` or `sequence` | exactly one | A single request, or timestamped steps |

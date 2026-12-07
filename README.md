@@ -106,7 +106,7 @@ spec:
 ./bin/firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml
 ```
 
-The v4 file, the v5 file, and the YAML example produce the same test results.
+The v4 file, the v5 file, and the YAML example produce the same test results. `test`, `lint`, `diff`, and `validate` load Terraform and YAML first, then check `spec.ruleset`. `shop.v5.tf` imports as `shop.v5`. The suite names `shop-example`. When that is the only ruleset in the run, the suite is bound to it and firerunner warns. The cases still pass. A suite that already names `shop.v5`, including one written by `init --from` for that file, matches with no warning. `firerunner test --ruleset NAME` binds every suite to NAME when more than one ruleset was loaded.
 
 ## Sample output
 

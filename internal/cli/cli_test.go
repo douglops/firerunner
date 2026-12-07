@@ -204,6 +204,59 @@ func TestVersionInitAndColor(t *testing.T) {
 	}
 }
 
+func TestTerraformSuiteBindsToShopExample(t *testing.T) {
+	root := root(t)
+	tf := filepath.Join(root, "testdata", "terraform", "shop.v5.tf")
+	suite := filepath.Join(root, "examples", "shop.tests.yaml")
+	code, stdout, stderr := exec(t, "test", tf, suite)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "7 passed, 0 failed, 0 inconclusive") {
+		t.Fatalf("stdout:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "shop-example") || !strings.Contains(stderr, "shop.v5") || !strings.Contains(stderr, "bound") {
+		t.Fatalf("stderr:\n%s", stderr)
+	}
+	code, stdout, stderr = exec(t, "validate", tf, suite)
+	if code != 0 || !strings.Contains(stdout, "validated") {
+		t.Fatalf("validate %d\n%s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "bound") {
+		t.Fatalf("validate stderr:\n%s", stderr)
+	}
+	code, stdout, stderr = exec(t, "lint", tf, suite)
+	if code != 0 || !strings.Contains(stdout, "no findings") {
+		t.Fatalf("lint %d\n%s\n%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = exec(t, "diff", "--base", tf, "--head", tf, suite)
+	if code != 0 {
+		t.Fatalf("diff %d\n%s\n%s", code, stdout, stderr)
+	}
+
+	named := filepath.Join(t.TempDir(), "suite.yaml")
+	raw, err := os.ReadFile(suite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(raw), "ruleset: shop-example", "ruleset: shop.v5", 1)
+	if err := os.WriteFile(named, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = exec(t, "test", tf, named)
+	if code != 0 || !strings.Contains(stdout, "7 passed, 0 failed, 0 inconclusive") {
+		t.Fatalf("named suite %d\n%s\n%s", code, stdout, stderr)
+	}
+	if strings.Contains(stderr, "bound") {
+		t.Fatalf("exact name should not bind\n%s", stderr)
+	}
+
+	code, stdout, stderr = exec(t, "test", tf, suite, "--ruleset", "shop.v5")
+	if code != 0 || !strings.Contains(stderr, "binds the suite") {
+		t.Fatalf("override %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	dir := t.TempDir()
 	code, _, stderr := exec(t, "import", dir)

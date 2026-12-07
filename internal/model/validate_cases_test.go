@@ -221,10 +221,35 @@ func TestValidateBranches(t *testing.T) {
 	rs := minimalRS()
 	suite := &TestSuite{Metadata: Metadata{Name: "s"}, Spec: TestSuiteSpec{Ruleset: "missing"}}
 	text = diagText(ValidateBundle([]*Ruleset{rs}, []*TestSuite{suite, {Metadata: Metadata{Name: ""}}}))
-	for _, want := range []string{"metadata.name is required", "was not loaded"} {
+	for _, want := range []string{"metadata.name is required", "bound to it", "at least one case"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q\n%s", want, text)
 		}
+	}
+	if suite.Spec.Ruleset != "n" {
+		t.Fatalf("suite ruleset %q, want n", suite.Spec.Ruleset)
+	}
+	other := minimalRS()
+	other.Metadata.Name = "other"
+	miss := &TestSuite{Metadata: Metadata{Name: "s"}, Spec: TestSuiteSpec{Ruleset: "missing", Cases: []Case{{
+		Name: "c", Request: &Request{Method: "GET", URL: "https://shop.example.com/"}, Expect: &Expectation{Action: "allow"},
+	}}}}
+	text = diagText(ValidateBundle([]*Ruleset{rs, other}, []*TestSuite{miss}))
+	if !strings.Contains(text, "was not loaded") {
+		t.Fatalf("two rulesets should not bind\n%s", text)
+	}
+	forced := &TestSuite{Metadata: Metadata{Name: "s"}, Spec: TestSuiteSpec{Ruleset: "missing", Cases: []Case{{
+		Name: "c", Request: &Request{Method: "GET", URL: "https://shop.example.com/"}, Expect: &Expectation{Action: "allow"},
+	}}}}
+	text = diagText(ValidateLoaded([]*Ruleset{rs, other}, []*TestSuite{forced}, "other"))
+	if HasErrors(ValidateLoaded([]*Ruleset{minimalRS(), other}, []*TestSuite{{
+		Metadata: Metadata{Name: "s"},
+		Spec:     TestSuiteSpec{Ruleset: "missing", Cases: forced.Spec.Cases},
+	}}, "other")) {
+		t.Fatalf("override should bind\n%s", text)
+	}
+	if !strings.Contains(text, "binds the suite to \"other\"") || forced.Spec.Ruleset != "other" {
+		t.Fatalf("override bind\n%s\nruleset %s", text, forced.Spec.Ruleset)
 	}
 
 	badReq := &Request{Method: "TRACE", URL: "not a url", IP: "nope", BotScore: &zero, ASN: &negative, Country: "USA", Headers: map[string]string{"User-Agent": "x"}}

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `firerunner test`, `lint`, `diff`, and `validate` check a TestSuite after YAML and Terraform rulesets are both loaded. A suite whose `spec.ruleset` matches none of them is bound to the only loaded ruleset, with a warning, so `firerunner test testdata/terraform/shop.v5.tf examples/shop.tests.yaml` passes. `firerunner test --ruleset NAME` binds every suite to that ruleset when more than one was loaded. A suite that names `shop.v5` matches the imported file with no warning.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

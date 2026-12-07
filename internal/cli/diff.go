@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/douglops/firerunner/internal/diff"
 	"github.com/douglops/firerunner/internal/load"
@@ -161,38 +160,17 @@ func missingPath(path string) bool {
 }
 
 func loadSnapshot(stderr io.Writer, paths []string) (diff.Snapshot, error) {
-	yamlPaths, tfPaths, err := splitConfigPaths(paths)
+	result, err := loadConfig(paths, tfimport.Options{}, "")
 	if err != nil {
 		return diff.Snapshot{}, &ExitError{Code: 2, Message: "firerunner diff: " + err.Error()}
 	}
-	var snap diff.Snapshot
-	var diags []model.Diagnostic
-	if len(yamlPaths) > 0 {
-		result, err := load.ValidatePaths(yamlPaths)
-		if err != nil && (!strings.Contains(err.Error(), "no YAML") || len(tfPaths) == 0) {
-			return diff.Snapshot{}, &ExitError{Code: 2, Message: "firerunner diff: " + err.Error()}
-		}
-		if err == nil {
-			snap.Rulesets = append(snap.Rulesets, result.Rulesets...)
-			snap.Suites = append(snap.Suites, result.Suites...)
-			diags = append(diags, result.Diags...)
-		}
-	}
-	if len(tfPaths) > 0 {
-		imported, err := tfimport.ImportPaths(tfPaths, tfimport.Options{})
-		if err != nil {
-			return diff.Snapshot{}, &ExitError{Code: 2, Message: "firerunner diff: " + err.Error()}
-		}
-		snap.Rulesets = append(snap.Rulesets, imported.Rulesets...)
-		diags = append(diags, imported.Diags...)
-	}
-	for _, diag := range diags {
+	for _, diag := range result.Diags {
 		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
-	if model.HasErrors(diags) {
+	if model.HasErrors(result.Diags) {
 		return diff.Snapshot{}, &ExitError{Code: 1}
 	}
-	return snap, nil
+	return diff.Snapshot{Rulesets: result.Rulesets, Suites: result.Suites}, nil
 }
 
 func loadExtraSuites(stderr io.Writer, base, head []*model.Ruleset, paths []string) ([]*model.TestSuite, error) {

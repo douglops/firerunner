@@ -29,6 +29,8 @@ func newTestCmd() *cobra.Command {
 
 Exit 0 when every case passed. Exit 1 when a case failed or was inconclusive. Exit 2 on a usage error. Warnings, including a rate-limit result that would change under the other window or a >= threshold, go to stderr and do not by themselves fail the run.
 
+YAML and Terraform are loaded before a suite is checked. When spec.ruleset matches none and exactly one ruleset was loaded, the suite is bound to it and a warning is printed. --ruleset NAME binds every suite to that ruleset.
+
 --live is off unless you pass it. It also requires --zone, --hostname, --scope, and --confirm-live. The API token is read from CLOUDFLARE_API_TOKEN and is not a flag. --dry-run prints the plan and sends nothing. Exit 2 when a guardrail refuses the run. Exit 1 when a live case fails its expectation, diverges from the offline verdict, is inconclusive, or the zone cannot be restored.`,
 		Example: `  firerunner test examples
   firerunner test examples --junit junit.xml
@@ -41,7 +43,7 @@ Exit 0 when every case passed. Exit 1 when a case failed or was inconclusive. Ex
 			if liveFlagsSet(cmd) {
 				return &ExitError{Code: 2, Message: "firerunner test: live flags require --live"}
 			}
-			return runTest(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, flags.junitPath, noColor(cmd))
+			return runTest(cmd.OutOrStdout(), cmd.ErrOrStderr(), args, flags.junitPath, flags.ruleset, noColor(cmd))
 		},
 	}
 	cmd.Flags().StringVar(&flags.junitPath, "junit", "", "write JUnit XML to this path")
@@ -51,7 +53,7 @@ Exit 0 when every case passed. Exit 1 when a case failed or was inconclusive. Ex
 	cmd.Flags().StringVar(&flags.zone, "zone", "", "Cloudflare zone id (32 hex characters)")
 	cmd.Flags().StringVar(&flags.hostname, "hostname", "", "hostname on that zone to send test requests to")
 	cmd.Flags().StringVar(&flags.scope, "scope", "", "scope file listing allowed zone ids and hostnames")
-	cmd.Flags().StringVar(&flags.ruleset, "ruleset", "", "ruleset name when more than one is loaded")
+	cmd.Flags().StringVar(&flags.ruleset, "ruleset", "", "bind every suite to this ruleset; live mode requires it when more than one ruleset is loaded")
 	cmd.Flags().BoolVar(&flags.override, "override-existing", false, "replace entry points that already have rules, and restore them afterwards")
 	cmd.Flags().BoolVar(&flags.skipUnsupported, "skip-unsupported", false, "if Cloudflare refuses a phase update, drop the refused rules and mark cases decided by those rules inconclusive")
 	cmd.Flags().IntVar(&flags.rps, "rps", live.DefaultRPS, "maximum test requests per second to the hostname (1 to 5)")
@@ -77,7 +79,7 @@ type testFlags struct {
 }
 
 func liveFlagsSet(cmd *cobra.Command) bool {
-	for _, name := range []string{"dry-run", "confirm-live", "zone", "hostname", "scope", "ruleset", "override-existing", "skip-unsupported", "rps", "max-requests", "event-wait"} {
+	for _, name := range []string{"dry-run", "confirm-live", "zone", "hostname", "scope", "override-existing", "skip-unsupported", "rps", "max-requests", "event-wait"} {
 		if cmd.Flags().Changed(name) {
 			return true
 		}
@@ -85,8 +87,8 @@ func liveFlagsSet(cmd *cobra.Command) bool {
 	return false
 }
 
-func runTest(stdout, stderr io.Writer, paths []string, junitPath string, disableColor bool) error {
-	result, err := loadTestInputs(stderr, paths)
+func runTest(stdout, stderr io.Writer, paths []string, junitPath, ruleset string, disableColor bool) error {
+	result, err := loadTestInputs(stderr, paths, ruleset)
 	if err != nil {
 		return err
 	}
@@ -111,7 +113,7 @@ func runTest(stdout, stderr io.Writer, paths []string, junitPath string, disable
 
 func runLive(cmd *cobra.Command, paths []string, flags testFlags) error {
 	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
-	loaded, err := loadTestInputs(stderr, paths)
+	loaded, err := loadTestInputs(stderr, paths, flags.ruleset)
 	if err != nil {
 		return err
 	}
@@ -166,33 +168,14 @@ func runLive(cmd *cobra.Command, paths []string, flags testFlags) error {
 	return nil
 }
 
-func loadTestInputs(stderr io.Writer, paths []string) (load.Result, error) {
-	yamlPaths, tfPaths, err := splitConfigPaths(paths)
+func loadTestInputs(stderr io.Writer, paths []string, ruleset string) (load.Result, error) {
+	result, err := loadConfig(paths, tfimport.Options{}, ruleset)
 	if err != nil {
 		return load.Result{}, &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
-	}
-	var result load.Result
-	if len(yamlPaths) > 0 {
-		result, err = load.ValidatePaths(yamlPaths)
-		if err != nil && strings.Contains(err.Error(), "no YAML") && len(tfPaths) > 0 {
-			err = nil
-		}
-		if err != nil {
-			return load.Result{}, &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
-		}
 	}
 	for _, diag := range result.Diags {
 		_, _ = fmt.Fprintln(stderr, diag.String())
 	}
-	imported, err := tfimport.ImportPaths(tfPaths, tfimport.Options{})
-	if err != nil {
-		return load.Result{}, &ExitError{Code: 2, Message: "firerunner test: " + err.Error()}
-	}
-	for _, diag := range imported.Diags {
-		_, _ = fmt.Fprintln(stderr, diag.String())
-	}
-	result.Rulesets = append(result.Rulesets, imported.Rulesets...)
-	result.Diags = append(result.Diags, imported.Diags...)
 	if model.HasErrors(result.Diags) {
 		return load.Result{}, &ExitError{Code: 1}
 	}
